@@ -11,7 +11,9 @@ from sanic.response import html, json
 
 from app.auth.flexible_auth import require_auth
 from app.database.db import db
+from app.services import live
 from app.services.rain_service import RainReport, get_model_history, get_zone
+from app.services.station_service import current_values
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +21,10 @@ rain_bp = Blueprint("rain", url_prefix="")
 
 MAX_TOTAL_TIPS = 10_000_000
 MAX_MM_PER_TIP = 10
+
+# The station uploads every few seconds for the live dashboard, but history only
+# needs a row every five minutes (rain tips are always saved straight away)
+HISTORY_SECONDS = 290
 
 # Optional sensor values and the ranges the chip can actually measure
 SENSOR_LIMITS = {
@@ -65,17 +71,34 @@ async def upload_rain(request: Request, device_id: str):
         )
 
     now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
-    new_tips = await db.add_rain_reading(device_id, total_tips, mm_per_tip, now)
+    new_tips, rain_saved = await db.add_rain_reading(
+        device_id, total_tips, mm_per_tip, now, HISTORY_SECONDS
+    )
     # A bad sensor value is dropped so it never blocks the rain upload
     sensor = {
         name: data[name]
         for name, (low, high) in SENSOR_LIMITS.items()
         if type(data.get(name)) in (int, float) and low <= data[name] <= high
     }
+    sensor_saved = False
+    reading = None
     if sensor:
-        await db.add_sensor_reading(device_id, now, sensor)
+        reading = {"received_at": now, **sensor}
+        live.set_latest_sensor(device_id, reading)
+        sensor_saved = await db.add_sensor_reading(
+            device_id, now, sensor, HISTORY_SECONDS
+        )
 
     await db.update_device_heartbeat(device_id)
+
+    # Sent to open dashboards, so it must not identify the device
+    live.publish(
+        {
+            "current": current_values(reading) if reading else None,
+            "new_tips": new_tips,
+            "history_changed": rain_saved or sensor_saved,
+        }
+    )
 
     return json({"success": True, "new_tips": new_tips, "sensor_saved": sorted(sensor)})
 

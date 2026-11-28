@@ -106,6 +106,18 @@ async def get_model_hours(
     return data
 
 
+def current_values(reading: Optional[dict]) -> dict:
+    """A stored or live sensor reading in display units."""
+    reading = reading or {}
+    at = parse_utc(reading["received_at"]) if reading else None
+    return {
+        "temperature": rounded(fahrenheit(reading.get("temperature_c")), 1),
+        "humidity": rounded(reading.get("humidity"), 0),
+        "pressure": rounded(inches_of_mercury(reading.get("pressure_hpa"))),
+        "at": at.isoformat() if at else None,
+    }
+
+
 class StationReport:
     def __init__(
         self,
@@ -171,22 +183,19 @@ class StationReport:
         return mean([h[metric] for h in self.model_days.get(day, [])])
 
     def current(self, latest: Optional[dict]) -> dict:
+        values = current_values(latest)
         at = parse_utc(latest["received_at"]) if latest else None
         today = self.station_days.get(self.today, [])
         lows = [h["low"] for h in today if h["low"] is not None]
         highs = [h["high"] for h in today if h["high"] is not None]
         estimate = self.model.get(max(self.model)) if self.model else None
-        latest = latest or {}
 
         return {
             "units": {"temperature": "F", "humidity": "%", "pressure": "inHg", "rain": "in"},
             "gauge_online": self.rain.online,
             "history_available": self.history_available,
             "current": {
-                "temperature": rounded(fahrenheit(latest.get("temperature_c")), 1),
-                "humidity": rounded(latest.get("humidity"), 0),
-                "pressure": rounded(inches_of_mercury(latest.get("pressure_hpa"))),
-                "at": at.isoformat() if at else None,
+                **values,
                 "online": bool(at and self.now - at <= ONLINE_WINDOW),
             },
             "estimate": {

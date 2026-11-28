@@ -1,5 +1,7 @@
 """Public weather station dashboard and its data."""
 
+import asyncio
+import json as jsonlib
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -10,6 +12,7 @@ from sanic.response import html, json
 
 from app.api.rain import build_report
 from app.database.db import db
+from app.services import live
 from app.services.station_service import (
     HISTORY_DAYS,
     RANGES,
@@ -18,6 +21,9 @@ from app.services.station_service import (
 )
 
 station_bp = Blueprint("station", url_prefix="")
+
+# A quiet connection gets a comment this often so proxies don't close it
+KEEPALIVE_SECONDS = 25
 
 
 async def build_station() -> tuple:
@@ -42,7 +48,9 @@ async def build_station() -> tuple:
         rain.zone,
         now,
     )
-    latest: Optional[dict] = await db.get_latest_sensor_reading(device_id)
+    latest: Optional[dict] = live.get_latest_sensor(
+        device_id
+    ) or await db.get_latest_sensor_reading(device_id)
     return report, latest
 
 
@@ -70,6 +78,32 @@ async def station_history(request: Request):
     if not report:
         return json({"success": True, "configured": False})
     return json({"success": True, "configured": True, **report.history(name)})
+
+
+@station_bp.get("/api/station/stream")
+async def station_stream(request: Request):
+    """Push each new upload to the browser as a Server-Sent Event."""
+    queue = live.subscribe()
+    if queue is None:
+        return json({"success": False, "error": "Too many connections"}, status=503)
+
+    try:
+        response = await request.respond(
+            content_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",  # Tells nginx to pass events straight on
+            },
+        )
+        await response.send("retry: 5000\n\n")
+        while True:
+            try:
+                message = await asyncio.wait_for(queue.get(), KEEPALIVE_SECONDS)
+                await response.send(f"data: {jsonlib.dumps(message)}\n\n")
+            except asyncio.TimeoutError:
+                await response.send(": keepalive\n\n")
+    finally:
+        live.unsubscribe(queue)
 
 
 @station_bp.get("/station")

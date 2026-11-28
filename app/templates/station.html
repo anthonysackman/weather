@@ -42,6 +42,16 @@
         h1 { margin: 8px 0 4px; font-size: 26px; }
         h2 { margin: 0 0 12px; font-size: 17px; }
         .status, .note { color: var(--muted); font-size: 14px; }
+        .status::before {
+            content: "";
+            display: inline-block;
+            width: 9px;
+            height: 9px;
+            margin-right: 7px;
+            border-radius: 50%;
+            background: var(--muted);
+        }
+        .status.live::before { background: var(--last-year); }
         .tiles {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -119,8 +129,12 @@
         { key: 'pressure', title: 'Pressure (inHg)', unit: ' inHg', places: 2, type: 'line' },
         { key: 'rain', title: 'Rain (inches)', unit: ' in', places: 2, type: 'bar' },
     ];
-    const REFRESH_MS = 5 * 60 * 1000;
+    // The station uploads every 15 seconds, so a minute of silence means trouble
+    const QUIET_MS = 60 * 1000;
     const charts = {};
+    let latest = null;       // current conditions on screen
+    let connected = false;   // whether the live stream is open
+    let heardAt = 0;         // when the station was last heard from
     let range = '24h';
     try { range = localStorage.getItem('station-range') || range; } catch (e) { /* storage blocked */ }
 
@@ -146,15 +160,28 @@
         return response.json();
     }
 
+    function showStatus() {
+        if (!latest) return;
+        const { current } = latest;
+        const when = current.at ? new Date(current.at).toLocaleTimeString() : null;
+        const live = connected && Date.now() - heardAt < QUIET_MS;
+        let status;
+        if (!connected) status = 'Reconnecting…';
+        else if (live) status = 'Live';
+        else status = 'Waiting for the station';
+        status += when ? ` · sensor updated ${when}` : ' · no sensor readings yet';
+        if (!latest.history_available) status += ' · estimates are unavailable right now';
+        const element = document.getElementById('status');
+        element.textContent = status;
+        element.classList.toggle('live', live);
+    }
+
     function showCurrent(data) {
+        latest = data;
         const { current, estimate, today } = data;
-        const when = current.at ? new Date(current.at).toLocaleString() : null;
-        let status = data.gauge_online ? 'Station online' : 'Station offline';
-        if (!when) status += ' · no sensor readings yet';
-        else if (!current.online) status += ` · sensor last read ${when}`;
-        else status += ` · updated ${when}`;
-        if (!data.history_available) status += ' · estimates are unavailable right now';
-        document.getElementById('status').textContent = status;
+        // A recent reading already on the server counts as hearing from the station
+        if (current.at) heardAt = Math.max(heardAt, Date.parse(current.at));
+        showStatus();
 
         const tiles = [
             ['Temperature', show(current.temperature, 1, '°F'),
@@ -254,7 +281,63 @@
         document.getElementById('status').textContent = `Could not load weather data: ${error.message}`;
     }
 
+    // One upload from the station, pushed by the server
+    function receive(message) {
+        heardAt = Date.now();
+        // A first upload or new rain needs figures only the server can total
+        if (!latest || message.new_tips > 0) {
+            load();
+            return;
+        }
+        if (message.current) {
+            const { temperature } = message.current;
+            const today = { ...latest.today };
+            if (temperature !== null) {
+                today.high = Math.max(today.high ?? temperature, temperature);
+                today.low = Math.min(today.low ?? temperature, temperature);
+            }
+            showCurrent({ ...latest, today, current: { ...message.current, online: true } });
+        } else {
+            showStatus();
+        }
+        // History gained a row, so refresh the figures and graphs
+        if (message.history_changed) load();
+    }
+
+    function listen() {
+        const stream = new EventSource('/api/station/stream');
+        stream.onopen = () => {
+            connected = true;
+            load(); // catch up on anything missed while disconnected
+        };
+        stream.onmessage = event => receive(JSON.parse(event.data));
+        stream.onerror = () => {
+            connected = false;
+            showStatus();
+            // The browser retries by itself unless the server refused outright
+            if (stream.readyState === EventSource.CLOSED) setTimeout(listen, 30000);
+        };
+    }
+
+    let loading = false;
+    let loadAgain = false;
+
     async function load() {
+        // Overlapping requests would finish out of order, so run one at a time
+        if (loading) {
+            loadAgain = true;
+            return;
+        }
+        loading = true;
+        await refresh();
+        loading = false;
+        if (loadAgain) {
+            loadAgain = false;
+            load();
+        }
+    }
+
+    async function refresh() {
         try {
             const current = await getJson('/api/station');
             if (!current.configured) {
@@ -277,7 +360,8 @@
         loadHistory().catch(fail);
     }));
     load();
-    setInterval(load, REFRESH_MS);
+    listen();
+    setInterval(showStatus, 5000); // only re-checks the clock, no requests
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', load);
 </script>
 </body>

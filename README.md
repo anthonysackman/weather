@@ -208,6 +208,10 @@ The upload above also accepts optional `temperature_c`, `humidity` and
 `pressure_hpa`. Public data: `GET /api/station` (current conditions) and
 `GET /api/station/history?range=24h|7d|30d|1y`.
 
+The dashboard updates live over Server-Sent Events (`GET /api/station/stream`).
+The station uploads every 15 seconds; history keeps one row per five minutes,
+plus every change in the rain count.
+
 Public account registration is disabled. Create users with `create_admin.py`.
 
 ## Admin Web Interface

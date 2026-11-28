@@ -15,6 +15,12 @@ if not DB_PATH:
     raise RuntimeError("DB_PATH environment variable must be set")
 
 
+def seconds_between(earlier: str, later: str) -> float:
+    return (
+        datetime.fromisoformat(later) - datetime.fromisoformat(earlier)
+    ).total_seconds()
+
+
 class Database:
     """Async SQLite database manager."""
 
@@ -135,15 +141,23 @@ class Database:
 
     # Rain operations
     async def add_rain_reading(
-        self, device_id: str, total_tips: int, mm_per_tip: float, received_at: str
-    ) -> int:
-        """Store a gauge upload and return the number of new tips it represents."""
+        self,
+        device_id: str,
+        total_tips: int,
+        mm_per_tip: float,
+        received_at: str,
+        min_seconds: int = 0,
+    ) -> tuple:
+        """
+        Record a gauge upload. Returns (new tips, whether a row was saved).
+        An unchanged count is only saved once per `min_seconds`.
+        """
         async with aiosqlite.connect(self.db_path) as db:
             # Lock before reading so two uploads can't count the same tips
             await db.execute("BEGIN IMMEDIATE")
             async with db.execute(
-                "SELECT total_tips FROM rain_readings WHERE device_id = ? "
-                "ORDER BY id DESC LIMIT 1",
+                "SELECT total_tips, received_at FROM rain_readings "
+                "WHERE device_id = ? ORDER BY id DESC LIMIT 1",
                 (device_id,),
             ) as cursor:
                 last = await cursor.fetchone()
@@ -155,6 +169,14 @@ class Database:
             else:
                 new_tips = total_tips  # The gauge counter was reset
 
+            if (
+                last is not None
+                and total_tips == last[0]
+                and seconds_between(last[1], received_at) < min_seconds
+            ):
+                await db.rollback()
+                return 0, False
+
             await db.execute(
                 "INSERT INTO rain_readings "
                 "(device_id, received_at, total_tips, new_tips, mm_per_tip) "
@@ -162,7 +184,7 @@ class Database:
                 (device_id, received_at, total_tips, new_tips, mm_per_tip),
             )
             await db.commit()
-            return new_tips
+            return new_tips, True
 
     async def get_rain_device_id(self) -> Optional[str]:
         """Device that uploaded rain data most recently, if any."""
@@ -191,9 +213,21 @@ class Database:
 
     # Sensor operations
     async def add_sensor_reading(
-        self, device_id: str, received_at: str, values: dict
-    ) -> None:
+        self, device_id: str, received_at: str, values: dict, min_seconds: int = 0
+    ) -> bool:
+        """Save a reading unless one was saved within `min_seconds`."""
         async with aiosqlite.connect(self.db_path) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            async with db.execute(
+                "SELECT received_at FROM sensor_readings WHERE device_id = ? "
+                "ORDER BY id DESC LIMIT 1",
+                (device_id,),
+            ) as cursor:
+                last = await cursor.fetchone()
+            if last and seconds_between(last[0], received_at) < min_seconds:
+                await db.rollback()
+                return False
+
             await db.execute(
                 "INSERT INTO sensor_readings "
                 "(device_id, received_at, temperature_c, humidity, pressure_hpa) "
@@ -207,6 +241,7 @@ class Database:
                 ),
             )
             await db.commit()
+            return True
 
     async def get_latest_sensor_reading(self, device_id: str) -> Optional[dict]:
         async with aiosqlite.connect(self.db_path) as db:
