@@ -1,6 +1,7 @@
 """Station sensor history beside Open-Meteo estimates and the year before."""
 
 import logging
+import math
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Dict, List, Optional
@@ -106,6 +107,40 @@ async def get_model_hours(
     return data
 
 
+def dew_point(temperature_c: Optional[float], humidity: Optional[float]):
+    """Dew point in Fahrenheit (Magnus formula)."""
+    if temperature_c is None or not humidity:
+        return None
+    gamma = math.log(humidity / 100) + 17.62 * temperature_c / (243.12 + temperature_c)
+    return fahrenheit(243.12 * gamma / (17.62 - gamma))
+
+
+def rain_last_hour(readings: List[tuple], now: datetime) -> float:
+    """
+    Inches in the past hour from individual rows. Tips that arrive after a gap
+    are left out because there is no telling when they fell.
+    """
+    total = 0.0
+    previous = None
+    for received_at, new_tips, mm_per_tip in readings:
+        when = parse_utc(received_at)
+        recent = now - timedelta(hours=1) <= when <= now
+        if recent and previous and when - previous <= ONLINE_WINDOW:
+            total += new_tips * mm_per_tip / MM_PER_INCH
+        previous = when
+    return total
+
+
+def pressure_trend(change: Optional[float]) -> Optional[str]:
+    """Describe a three hour pressure change in inHg."""
+    if change is None:
+        return None
+    if abs(change) < 0.02:
+        return "steady"
+    direction = "rising" if change > 0 else "falling"
+    return f"{direction} fast" if abs(change) >= 0.06 else direction
+
+
 def current_values(reading: Optional[dict]) -> dict:
     """A stored or live sensor reading in display units."""
     reading = reading or {}
@@ -207,6 +242,32 @@ class StationReport:
                 "low": rounded(min(lows), 1) if lows else None,
                 "rain": self.rain.total(self.today, self.today),
             },
+        }
+
+    def insights(self, latest: Optional[dict], recent_rain: List[tuple]) -> dict:
+        """What the station's own readings say."""
+        latest = latest or {}
+        pressure = inches_of_mercury(latest.get("pressure_hpa"))
+        earlier = self.station.get(hour_key(self.now - timedelta(hours=3)), {})
+        change = None
+        # Only meaningful when the latest reading is current
+        if pressure is not None and earlier.get("pressure") is not None:
+            if self.now - parse_utc(latest["received_at"]) <= ONLINE_WINDOW:
+                change = pressure - earlier["pressure"]
+
+        rain = self.rain.summary()
+        year, before = rain["year"], rain["last_year"]["year"]
+        return {
+            "pressure_change_3h": rounded(change),
+            "pressure_trend": pressure_trend(change),
+            "dew_point": rounded(
+                dew_point(latest.get("temperature_c"), latest.get("humidity")), 0
+            ),
+            "rain_last_hour": rounded(rain_last_hour(recent_rain, self.now), 3),
+            "rain_year": year,
+            "rain_year_difference": None
+            if year is None or before is None
+            else rounded(year - before),
         }
 
     def history(self, name: str) -> dict:

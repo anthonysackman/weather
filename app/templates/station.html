@@ -2,8 +2,14 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <!-- Full screen when added to an iPhone or iPad home screen -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <meta name="apple-mobile-web-app-title" content="Weather">
     <title>Weather Station</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
     <style>
         :root {
             color-scheme: light;
@@ -15,6 +21,10 @@
             --station: #2a78d6;
             --estimate: #eb6834;
             --last-year: #1baf7a;
+            --danger-bg: #fcebeb;
+            --danger-text: #791f1f;
+            --warn-bg: #faeeda;
+            --warn-text: #633806;
         }
         @media (prefers-color-scheme: dark) {
             :root {
@@ -27,96 +37,169 @@
                 --station: #3987e5;
                 --estimate: #d95926;
                 --last-year: #199e70;
+                --danger-bg: #501313;
+                --danger-text: #f7c1c1;
+                --warn-bg: #412402;
+                --warn-text: #fac775;
             }
         }
         * { box-sizing: border-box; }
         body {
             margin: 0;
-            padding: 16px;
+            padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+                     max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
             background: var(--page);
             color: var(--text);
             font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
         }
         main { max-width: 1100px; margin: 0 auto; }
         a { color: var(--station); }
-        h1 { margin: 8px 0 4px; font-size: 26px; }
-        h2 { margin: 0 0 12px; font-size: 17px; }
-        .status, .note { color: var(--muted); font-size: 14px; }
+        h2 { margin: 24px 0 10px; font-size: 17px; }
+        h3 { margin: 0 0 12px; font-size: 15px; }
+        i.ti { vertical-align: -0.12em; }
+        [hidden] { display: none !important; }
+
+        .top { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+               margin-bottom: 10px; font-size: 14px; }
+        .status { color: var(--muted); }
         .status::before {
-            content: "";
-            display: inline-block;
-            width: 9px;
-            height: 9px;
-            margin-right: 7px;
-            border-radius: 50%;
-            background: var(--muted);
+            content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px;
+            border-radius: 50%; background: var(--muted);
         }
         .status.live::before { background: var(--last-year); }
-        .tiles {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-            gap: 12px;
-            margin: 16px 0;
+
+        .alert { border-radius: 10px; padding: 10px 14px; margin-bottom: 8px;
+                 background: var(--warn-bg); color: var(--warn-text); }
+        .alert.severe { background: var(--danger-bg); color: var(--danger-text); }
+        .alert summary { cursor: pointer; }
+        .alert p { white-space: pre-line; font-size: 14px; margin: 10px 0 0; }
+        .alert-note { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+
+        .hero {
+            display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+            gap: 20px; border-radius: 18px; padding: 24px 28px; color: #fff;
+            background: linear-gradient(135deg, #52616f, #2f3b47);
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
         }
-        .tile, .card { background: var(--surface); border-radius: 10px; padding: 16px; }
-        .tile .label { color: var(--muted); font-size: 13px; }
-        .tile .value { font-size: 30px; font-weight: 600; margin: 4px 0; }
-        .tile .detail { color: var(--muted); font-size: 13px; }
-        .ranges { display: flex; gap: 8px; margin: 24px 0 12px; flex-wrap: wrap; }
+        .hero.clear.daytime  { background: linear-gradient(135deg, #1b62ac, #24789c); }
+        .hero.partly.daytime { background: linear-gradient(135deg, #305c89, #4d6f8c); }
+        .hero.clear.nighttime, .hero.partly.nighttime { background: linear-gradient(135deg, #14213f, #2d3a66); }
+        .hero.rain, .hero.drizzle { background: linear-gradient(135deg, #2c4a68, #1d3044); }
+        .hero.storm       { background: linear-gradient(135deg, #37305c, #1b1930); }
+        .hero.snow        { background: linear-gradient(135deg, #4d6d87, #35495c); }
+        .hero.fog         { background: linear-gradient(135deg, #66707a, #454d56); }
+        .now { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+        .now > i { font-size: 64px; }
+        .big { font-size: clamp(60px, 11vw, 96px); font-weight: 600; line-height: 1; }
+        .hero p { margin: 4px 0; }
+        .description { font-size: 22px; font-weight: 600; }
+        .small { font-size: 13px; opacity: 0.9; }
+
+        .card { background: var(--surface); border-radius: 12px; padding: 16px; min-width: 0; }
+        .grid { display: grid; gap: 12px;
+                grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
+        .wide { display: grid; gap: 12px; margin-top: 12px;
+                grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); }
+        .label { color: var(--muted); font-size: 13px; margin: 0; }
+        .value { font-size: 26px; font-weight: 600; margin: 4px 0; }
+        .value.warn { color: var(--estimate); }
+
+        .hours { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px;
+                 text-align: center; }
+        .hours i { font-size: 24px; }
+        .hours p { margin: 4px 0; }
+        .chance { color: var(--station); font-size: 13px; }
+        @media (max-width: 560px) { .hours { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 14px; } }
+
+        .day { display: grid; align-items: center; gap: 10px; padding: 7px 0;
+               grid-template-columns: 48px 24px 34px minmax(30px, 1fr) 34px 58px; }
+        .day i { font-size: 20px; }
+        .track { position: relative; height: 7px; border-radius: 4px; background: var(--grid); }
+        .span { position: absolute; top: 0; height: 7px; border-radius: 4px;
+                background: linear-gradient(90deg, var(--station), var(--estimate)); }
+        .right { text-align: right; }
+
+        .radar img { display: block; width: 100%; max-width: 600px; margin: 0 auto; border-radius: 8px; }
+
+        .ranges { display: flex; gap: 8px; margin: 0 0 12px; flex-wrap: wrap; }
         .ranges button {
-            border: 1px solid var(--grid);
-            background: var(--surface);
-            color: var(--text);
-            border-radius: 8px;
-            padding: 8px 14px;
-            font: inherit;
-            cursor: pointer;
+            border: 1px solid var(--grid); background: var(--surface); color: var(--text);
+            border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer;
         }
         .ranges button[aria-pressed="true"] {
-            border-color: var(--station);
-            box-shadow: inset 0 0 0 1px var(--station);
-            font-weight: 600;
+            border-color: var(--station); box-shadow: inset 0 0 0 1px var(--station); font-weight: 600;
         }
-        .charts {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr));
-            gap: 16px;
-        }
-        .card { min-width: 0; }
+        .charts { display: grid; gap: 16px;
+                  grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); }
         .chart { position: relative; height: 260px; }
-        details { margin-top: 12px; font-size: 14px; }
+        details.table { margin-top: 12px; font-size: 14px; }
         .table-wrap { max-height: 300px; overflow: auto; }
         table { width: 100%; border-collapse: collapse; margin-top: 8px; }
         th, td { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--grid); }
         th:first-child, td:first-child { text-align: left; }
-        [hidden] { display: none !important; }
+        .note { color: var(--muted); font-size: 13px; line-height: 1.6; }
     </style>
 </head>
 <body>
 <main>
-    <nav><a href="/rain">Rain details &rarr;</a></nav>
-    <h1>Weather Station</h1>
-    <div class="status" id="status">Loading…</div>
+    <div class="top">
+        <span class="status" id="status">Loading…</span>
+        <a href="/rain">Rain details &rarr;</a>
+    </div>
 
     <div id="content" hidden>
-        <div class="tiles" id="tiles"></div>
+        <div id="alerts" aria-live="polite"></div>
 
+        <section class="hero" id="hero">
+            <div class="now">
+                <i class="ti ti-cloud" id="hero-icon" aria-hidden="true"></i>
+                <div class="big" id="hero-temp">—</div>
+                <div id="hero-summary"></div>
+            </div>
+            <div id="hero-ahead"></div>
+        </section>
+
+        <div id="forecast" hidden>
+            <h2>Next 24 hours</h2>
+            <div class="card"><div class="hours" id="hours"></div></div>
+            <h2>7 days</h2>
+            <div class="card" id="days"></div>
+        </div>
+
+        <h2>From your station</h2>
+        <div class="grid" id="station-tiles"></div>
+
+        <h2>Around you</h2>
+        <div class="grid" id="around"></div>
+
+        <div class="wide">
+            <section class="card" id="river-card" hidden>
+                <h3 id="river-title">River level</h3>
+                <div class="chart"><canvas id="river"></canvas></div>
+                <p class="label" id="river-note"></p>
+            </section>
+            <section class="card radar" id="radar-card" hidden>
+                <h3>Radar</h3>
+                <img id="radar" alt="Animated weather radar loop from the National Weather Service">
+            </section>
+        </div>
+
+        <h2>History</h2>
         <div class="ranges" role="group" aria-label="Time range">
             <button type="button" data-range="24h">24 hours</button>
             <button type="button" data-range="7d">7 days</button>
             <button type="button" data-range="30d">30 days</button>
             <button type="button" data-range="1y">1 year</button>
         </div>
-
         <div class="charts" id="charts"></div>
 
         <p class="note">
-            <strong>Station</strong> is measured by this station.
-            <strong>Estimate</strong> is modelled weather for the area from
-            <a href="https://open-meteo.com/">Open-Meteo</a>.
-            <strong>Last year</strong> is the same dates a year earlier, using station
-            data where there is any and the estimate otherwise. Ranges of 30 days or
-            more show daily averages and rain totals.
+            <strong>Station</strong> is measured here. <strong>Estimate</strong>, the forecast, wind,
+            UV and air quality are modelled data from <a href="https://open-meteo.com/">Open-Meteo</a>.
+            Alerts and radar come from the <a href="https://www.weather.gov/">National Weather Service</a>
+            and river levels from <a href="https://water.noaa.gov/">NOAA</a>.
+            <strong>Last year</strong> uses station data where there is any and the estimate otherwise.
+            This is a hobby page: in an emergency, follow official sources directly.
         </p>
     </div>
 </main>
@@ -129,36 +212,60 @@
         { key: 'pressure', title: 'Pressure (inHg)', unit: ' inHg', places: 2, type: 'line' },
         { key: 'rain', title: 'Rain (inches)', unit: ' in', places: 2, type: 'bar' },
     ];
+    const ICONS = {
+        clear: 'sun', partly: 'haze', cloudy: 'cloud', fog: 'mist', drizzle: 'cloud-rain',
+        rain: 'cloud-rain', snow: 'cloud-snow', storm: 'cloud-storm',
+    };
+    // Which condition to show when three hours are combined
+    const WEIGHT = { clear: 0, partly: 1, cloudy: 2, fog: 3, drizzle: 4, rain: 5, snow: 6, storm: 7 };
     // The station uploads every 15 seconds, so a minute of silence means trouble
     const QUIET_MS = 60 * 1000;
+    // Forecasts and alerts are refreshed even if the station goes quiet
+    const OUTLOOK_MS = 5 * 60 * 1000;
+
     const charts = {};
-    let latest = null;       // current conditions on screen
+    let latest = null;       // station conditions on screen
+    let outlook = null;      // forecast and surroundings
     let connected = false;   // whether the live stream is open
     let heardAt = 0;         // when the station was last heard from
+    let outlookAt = 0;
     let range = '24h';
     try { range = localStorage.getItem('station-range') || range; } catch (e) { /* storage blocked */ }
 
+    const $ = id => document.getElementById(id);
     const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-    const show = (value, places, unit = '') =>
-        value === null || value === undefined ? '—' : `${value.toFixed(places)}${unit}`;
+    const known = value => value !== null && value !== undefined;
+    const show = (value, places, unit = '') => known(value) ? `${value.toFixed(places)}${unit}` : '—';
+    const capital = text => text ? text[0].toUpperCase() + text.slice(1) : '';
+    // Text from outside services is never treated as HTML
+    const esc = text => String(text ?? '').replace(/[&<>"']/g,
+        c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    const icon = name => `<i class="ti ti-${name}" aria-hidden="true"></i>`;
+    const weatherIcon = (kind, isDay = true) =>
+        !isDay && (kind === 'clear' || kind === 'partly') ? 'moon-stars' : ICONS[kind] || 'cloud';
 
-    function label(time, resolution) {
-        if (resolution === 'day') {
-            const [year, month, day] = time.split('-').map(Number);
-            return new Date(year, month - 1, day).toLocaleDateString([], { month: 'short', day: 'numeric' });
-        }
-        const when = new Date(time);
-        const options = range === '24h'
-            ? { hour: 'numeric' }
-            : { month: 'short', day: 'numeric', hour: 'numeric' };
-        return when.toLocaleString([], options);
-    }
+    // Forecast times are already local to the station, so format them as written
+    const clockText = stamp => {
+        if (!stamp) return '—';
+        const hour = Number(stamp.slice(11, 13));
+        return `${hour % 12 || 12}:${stamp.slice(14, 16)} ${hour < 12 ? 'AM' : 'PM'}`;
+    };
+    const hourText = stamp => clockText(stamp).replace(':00', '');
+    const dayName = (date, i) => {
+        if (i === 0) return 'Today';
+        const [y, m, d] = date.split('-').map(Number);
+        return new Date(y, m - 1, d).toLocaleDateString([], { weekday: 'short' });
+    };
+    const whenText = value => new Date(value).toLocaleString([],
+        { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
     async function getJson(url) {
         const response = await fetch(url);
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
     }
+
+    // ---- Status, hero and station tiles ---------------------------------
 
     function showStatus() {
         if (!latest) return;
@@ -170,40 +277,259 @@
         else if (live) status = 'Live';
         else status = 'Waiting for the station';
         status += when ? ` · sensor updated ${when}` : ' · no sensor readings yet';
-        if (!latest.history_available) status += ' · estimates are unavailable right now';
-        const element = document.getElementById('status');
-        element.textContent = status;
-        element.classList.toggle('live', live);
+        $('status').textContent = status;
+        $('status').classList.toggle('live', live);
+    }
+
+    function showHero() {
+        if (!latest) return;
+        const now = outlook?.forecast?.conditions;
+        const station = latest.current;
+        const fresh = station.at && Date.now() - Date.parse(station.at) < 15 * 60 * 1000;
+        const measured = fresh && known(station.temperature);
+        const temperature = measured ? station.temperature : now?.temperature ?? latest.estimate.temperature;
+
+        $('hero').className = `hero ${now ? `${now.kind} ${now.is_day ? 'daytime' : 'nighttime'}` : ''}`;
+        $('hero-icon').className = `ti ti-${now ? weatherIcon(now.kind, now.is_day) : 'cloud'}`;
+        $('hero-temp').textContent = known(temperature) ? `${Math.round(temperature)}°` : '—';
+
+        const source = measured
+            ? `Measured by your station${known(now?.temperature) ? ` · forecast ${Math.round(now.temperature)}°` : ''}`
+            : 'Forecast estimate';
+        const details = now ? `
+            <p class="description">${esc(now.description)}</p>
+            <p>Feels like ${show(now.feels_like, 0, '°')} · high ${show(now.high, 0, '°')} · low ${show(now.low, 0, '°')}</p>` : '';
+        $('hero-summary').innerHTML = `${details}<p class="small">${source}</p>`;
+
+        $('hero-ahead').innerHTML = now ? `
+            ${outlook.forecast.callouts.map(c => `<p>${icon(esc(c.icon))} ${esc(c.text)}</p>`).join('')}
+            <p class="small">${icon('sunrise')} ${clockText(now.sunrise)} &nbsp; ${icon('sunset')} ${clockText(now.sunset)}</p>` : '';
+    }
+
+    function tile(label, value, detail, extra = '') {
+        return `<div class="card"><p class="label">${label}</p>
+            <p class="value ${extra}">${value}</p><p class="label">${detail}</p></div>`;
+    }
+
+    function showStationTiles() {
+        const { current, insights, today, estimate } = latest;
+        const trend = insights.pressure_trend;
+        const trendIcon = !trend ? '' : trend.startsWith('rising') ? icon('trending-up')
+            : trend.startsWith('falling') ? icon('trending-down') : icon('arrow-narrow-right');
+        const change = insights.pressure_change_3h;
+        const difference = insights.rain_year_difference;
+
+        $('station-tiles').innerHTML = [
+            tile('Temperature', show(current.temperature, 1, '°F'),
+                `Today ${show(today.low, 0, '°')} to ${show(today.high, 0, '°')} · estimate ${show(estimate.temperature, 0, '°')}`),
+            tile('Humidity', show(current.humidity, 0, '%'),
+                `Dew point ${show(insights.dew_point, 0, '°')} · estimate ${show(estimate.humidity, 0, '%')}`),
+            tile('Pressure trend',
+                trend ? `${trendIcon} ${capital(trend)}` : show(current.pressure, 2, ' inHg'),
+                trend ? `${show(current.pressure, 2, ' inHg')}, ${change > 0 ? '+' : ''}${show(change, 2)} in 3 hours`
+                      : 'Trend appears after 3 hours of readings',
+                trend === 'falling fast' ? 'warn' : ''),
+            tile('Rain today', show(today.rain, 2, ' in'),
+                `${show(insights.rain_last_hour, 2, ' in')} in the last hour`),
+            tile('Rain this year', show(insights.rain_year, 1, ' in'),
+                known(difference)
+                    ? `${Math.abs(difference).toFixed(1)} in ${difference >= 0 ? 'wetter' : 'drier'} than this date last year`
+                    : 'No comparison yet'),
+        ].join('');
     }
 
     function showCurrent(data) {
         latest = data;
-        const { current, estimate, today } = data;
         // A recent reading already on the server counts as hearing from the station
-        if (current.at) heardAt = Math.max(heardAt, Date.parse(current.at));
+        if (data.current.at) heardAt = Math.max(heardAt, Date.parse(data.current.at));
         showStatus();
+        showHero();
+        showStationTiles();
+    }
 
-        const tiles = [
-            ['Temperature', show(current.temperature, 1, '°F'),
-                `Today ${show(today.low, 0, '°')} to ${show(today.high, 0, '°')} · estimate ${show(estimate.temperature, 0, '°')}`],
-            ['Humidity', show(current.humidity, 0, '%'), `Estimate ${show(estimate.humidity, 0, '%')}`],
-            ['Pressure', show(current.pressure, 2, ' inHg'), `Estimate ${show(estimate.pressure, 2, ' inHg')}`],
-            ['Rain today', show(today.rain, 2, ' in'), 'From the rain gauge'],
-        ];
-        document.getElementById('tiles').innerHTML = tiles.map(([name, value, detail]) => `
-            <div class="tile">
-                <div class="label">${name}</div>
-                <div class="value">${value}</div>
-                <div class="detail">${detail}</div>
-            </div>`).join('');
+    // ---- Outlook ---------------------------------------------------------
+
+    function showAlerts(alerts) {
+        if (!alerts) {
+            $('alerts').innerHTML = '<p class="alert-note">Official alerts could not be checked right now.</p>';
+            return;
+        }
+        // Keep alerts the reader opened from snapping shut on refresh
+        const open = new Set([...document.querySelectorAll('.alert[open]')].map(a => a.dataset.key));
+        $('alerts').innerHTML = alerts.map(a => {
+            const severe = a.severity === 'Severe' || a.severity === 'Extreme';
+            const future = a.starts && Date.parse(a.starts) > Date.now();
+            const timing = future ? `from ${whenText(a.starts)}` : a.ends ? `until ${whenText(a.ends)}` : '';
+            return `<details class="alert ${severe ? 'severe' : ''}" data-key="${esc(a.headline || a.event)}">
+                <summary>${icon('alert-triangle')} <strong>${esc(a.event)}</strong> ${esc(timing)}</summary>
+                <p>${esc(a.description)}</p>${a.instruction ? `<p><strong>${esc(a.instruction)}</strong></p>` : ''}
+            </details>`;
+        }).join('');
+        document.querySelectorAll('.alert').forEach(a => { a.open = open.has(a.dataset.key); });
+    }
+
+    function showForecast(forecast) {
+        $('forecast').hidden = !forecast;
+        if (!forecast) return;
+
+        const blocks = [];
+        for (let i = 0; i < forecast.hourly.length; i += 3) {
+            const hours = forecast.hourly.slice(i, i + 3);
+            const worst = hours.reduce((a, b) => WEIGHT[b.kind] > WEIGHT[a.kind] ? b : a);
+            blocks.push({ first: hours[0], worst, chance: Math.max(...hours.map(h => h.chance ?? 0)) });
+        }
+        $('hours').innerHTML = blocks.map((b, i) => `<div>
+            <p class="label">${i === 0 ? 'Now' : hourText(b.first.time)}</p>
+            ${icon(weatherIcon(b.worst.kind, b.worst.is_day))}
+            <p><strong>${show(b.first.temperature, 0, '°')}</strong></p>
+            <p class="chance" title="Chance of precipitation">${b.chance}%</p></div>`).join('');
+
+        const days = forecast.daily;
+        const coldest = Math.min(...days.map(d => d.low));
+        const spread = Math.max(...days.map(d => d.high)) - coldest || 1;
+        $('days').innerHTML = days.map((d, i) => `<div class="day">
+            <span>${dayName(d.date, i)}</span>
+            <span title="${esc(d.description)}">${icon(weatherIcon(d.kind))}</span>
+            <span class="label right">${show(d.low, 0, '°')}</span>
+            <span class="track"><span class="span" style="left: ${(d.low - coldest) / spread * 100}%;
+                width: ${(d.high - d.low) / spread * 100}%"></span></span>
+            <span>${show(d.high, 0, '°')}</span>
+            <span class="chance right" title="Expected precipitation">${show(d.precipitation, 2, ' in')}</span></div>`).join('');
+    }
+
+    function showAround(data) {
+        const now = data.forecast?.conditions;
+        const tiles = [];
+        if (data.river) {
+            const r = data.river;
+            const flood = r.stages.minor;
+            let margin = '';
+            if (known(flood)) {
+                margin = r.stage < flood ? ` · ${(flood - r.stage).toFixed(1)} ft below flood stage`
+                                         : ` · ${capital(r.level)} flooding`;
+            }
+            tiles.push(tile(`${icon('ripple')} River`, show(r.stage, 1, ' ft'),
+                `${capital(r.trend)}${margin}`, known(flood) && r.stage >= flood ? 'warn' : ''));
+        }
+        if (now) {
+            // The arrow points the way the wind is blowing
+            const arrow = known(now.wind_degrees)
+                ? `<i class="ti ti-arrow-up" aria-hidden="true" style="display: inline-block; transform: rotate(${now.wind_degrees + 180}deg)"></i>` : '';
+            tiles.push(tile(`${icon('wind')} Wind (estimate)`, `${arrow} ${show(now.wind_speed, 0, ' mph')}`,
+                `From ${esc(now.wind_from ?? '—')} · gusts ${show(now.wind_gusts, 0, ' mph')}`));
+        }
+        if (data.air) {
+            tiles.push(tile(`${icon('leaf')} Air quality`, show(data.air.aqi, 0),
+                `${esc(data.air.category)} · PM2.5 ${show(data.air.pm2_5, 1)}`,
+                data.air.aqi > 100 ? 'warn' : ''));
+        }
+        if (now) tiles.push(tile(`${icon('sun-high')} UV today`, show(now.uv_max, 0), 'Highest expected'));
+        tiles.push(tile(`${icon('moon')} Moon`, `${data.moon.illumination}%`, esc(data.moon.phase)));
+        $('around').innerHTML = tiles.join('');
+    }
+
+    function showRiver(river) {
+        $('river-card').hidden = !river;
+        if (!river) return;
+        $('river-title').textContent = river.name || 'River level';
+
+        const points = list => list.map(([time, stage]) => ({ x: Date.parse(time), y: stage }));
+        const observed = points(river.observed);
+        // Start the forecast where the observations stop so the lines join
+        const forecast = river.forecast.length ? [observed[observed.length - 1], ...points(river.forecast)] : [];
+        const all = [...observed, ...forecast];
+        const first = all[0].x;
+        const last = all[all.length - 1].x;
+        const flood = river.stages.minor;
+        const date = x => new Date(x).toLocaleDateString([], { month: 'short', day: 'numeric' });
+
+        const series = (label, data, color, dash = []) => ({
+            label, data, borderColor: color, backgroundColor: color, borderWidth: 2,
+            borderDash: dash, pointRadius: 0, pointHoverRadius: 4,
+        });
+        const datasets = [series('Observed', observed, css('--station'))];
+        if (forecast.length) datasets.push(series('Forecast', forecast, css('--estimate'), [6, 4]));
+
+        // Draw the flood line only when the water is close enough for it to help
+        const highest = Math.max(...all.map(p => p.y));
+        if (known(flood) && highest >= flood * 0.6) {
+            datasets.push(series('Flood stage', [{ x: first, y: flood }, { x: last, y: flood }],
+                css('--muted'), [2, 3]));
+        }
+
+        if (charts.river) charts.river.destroy();
+        charts.river = new Chart($('river'), {
+            type: 'line',
+            data: { datasets },
+            options: {
+                maintainAspectRatio: false,
+                animation: false,
+                interaction: { mode: 'nearest', axis: 'x', intersect: false },
+                scales: {
+                    x: { type: 'linear', min: first, max: last, grid: { display: false },
+                         ticks: { color: css('--muted'), maxTicksLimit: 6, maxRotation: 0, callback: date } },
+                    y: { ticks: { color: css('--muted') }, grid: { color: css('--grid') },
+                         title: { display: true, text: 'feet', color: css('--muted') } },
+                },
+                plugins: {
+                    legend: { labels: { color: css('--text') } },
+                    tooltip: { callbacks: {
+                        title: items => whenText(items[0].parsed.x),
+                        label: item => `${item.dataset.label}: ${item.parsed.y.toFixed(1)} ft`,
+                    } },
+                },
+            },
+        });
+
+        const peak = river.forecast_peak;
+        $('river-note').textContent = [
+            peak ? `Forecast peak ${peak.stage.toFixed(1)} ft, ${whenText(peak.time)}` : null,
+            known(flood) ? `flood stage ${flood} ft` : null,
+        ].filter(Boolean).join(' · ');
+    }
+
+    function showOutlook(data) {
+        outlook = data;
+        showAlerts(data.alerts);
+        showForecast(data.forecast);
+        showAround(data);
+        showRiver(data.river);
+        $('radar-card').hidden = !data.radar;
+        // A new address every five minutes picks up newer radar frames
+        if (data.radar) $('radar').src = `${data.radar}?t=${Math.floor(Date.now() / OUTLOOK_MS)}`;
+        showHero();
+    }
+
+    async function loadOutlook() {
+        outlookAt = Date.now();
+        try {
+            const data = await getJson('/api/station/outlook');
+            if (data.configured) showOutlook(data);
+        } catch (error) {
+            // Old alerts must not linger as if current
+            showAlerts(null);
+        }
+    }
+
+    // ---- History ---------------------------------------------------------
+
+    function label(time, resolution) {
+        if (resolution === 'day') {
+            const [year, month, day] = time.split('-').map(Number);
+            return new Date(year, month - 1, day).toLocaleDateString([], { month: 'short', day: 'numeric' });
+        }
+        const options = range === '24h'
+            ? { hour: 'numeric' }
+            : { month: 'short', day: 'numeric', hour: 'numeric' };
+        return new Date(time).toLocaleString([], options);
     }
 
     function buildCards() {
-        document.getElementById('charts').innerHTML = METRICS.map(m => `
+        $('charts').innerHTML = METRICS.map(m => `
             <section class="card">
-                <h2>${m.title}</h2>
+                <h3>${m.title}</h3>
                 <div class="chart"><canvas id="${m.key}"></canvas></div>
-                <details><summary>Show as table</summary><div class="table-wrap" id="${m.key}-table"></div></details>
+                <details class="table"><summary>Show as table</summary><div class="table-wrap" id="${m.key}-table"></div></details>
             </section>`).join('');
     }
 
@@ -233,7 +559,7 @@
         if (metric.key === 'humidity') Object.assign(y, { suggestedMin: 0, max: 100 });
 
         if (charts[metric.key]) charts[metric.key].destroy();
-        charts[metric.key] = new Chart(document.getElementById(metric.key), {
+        charts[metric.key] = new Chart($(metric.key), {
             type: metric.type,
             data: {
                 labels,
@@ -260,7 +586,7 @@
         const rows = points.map((p, i) => [labels[i],
             ...series.map(([, , field]) => show(p[metric.key][field], metric.places))]).reverse();
         const cells = (row, tag) => row.map(cell => `<${tag}>${cell}</${tag}>`).join('');
-        document.getElementById(`${metric.key}-table`).innerHTML = `<table>
+        $(`${metric.key}-table`).innerHTML = `<table>
             <thead><tr>${cells(['Time', 'Station', 'Estimate', 'Last year'], 'th')}</tr></thead>
             <tbody>${rows.map(row => `<tr>${cells(row, 'td')}</tr>`).join('')}</tbody>
         </table>`;
@@ -278,8 +604,10 @@
     }
 
     function fail(error) {
-        document.getElementById('status').textContent = `Could not load weather data: ${error.message}`;
+        $('status').textContent = `Could not load weather data: ${error.message}`;
     }
+
+    // ---- Live updates ----------------------------------------------------
 
     // One upload from the station, pushed by the server
     function receive(message) {
@@ -304,8 +632,11 @@
         if (message.history_changed) load();
     }
 
+    let stream = null;
+
     function listen() {
-        const stream = new EventSource('/api/station/stream');
+        if (stream) stream.close();
+        stream = new EventSource('/api/station/stream');
         stream.onopen = () => {
             connected = true;
             load(); // catch up on anything missed while disconnected
@@ -341,15 +672,20 @@
         try {
             const current = await getJson('/api/station');
             if (!current.configured) {
-                document.getElementById('status').textContent = "Waiting for the station's first upload.";
+                $('status').textContent = "Waiting for the station's first upload.";
                 return;
             }
+            $('content').hidden = false;
             showCurrent(current);
-            document.getElementById('content').hidden = false;
             await loadHistory();
         } catch (error) {
             fail(error);
         }
+    }
+
+    function tick() {
+        showStatus();
+        if (Date.now() - outlookAt >= OUTLOOK_MS) loadOutlook();
     }
 
     buildCards();
@@ -360,9 +696,20 @@
         loadHistory().catch(fail);
     }));
     load();
+    loadOutlook();
     listen();
-    setInterval(showStatus, 5000); // only re-checks the clock, no requests
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', load);
+    setInterval(tick, 5000); // checks the clock; requests only when the outlook is due
+    // Phones and tablets pause hidden pages, so reconnect and refresh on return
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            listen();
+            loadOutlook();
+        }
+    });
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+        load();
+        if (outlook) showOutlook(outlook);
+    });
 </script>
 </body>
 </html>

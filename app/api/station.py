@@ -13,6 +13,8 @@ from sanic.response import html, json
 from app.api.rain import build_report
 from app.database.db import db
 from app.services import live
+from app.services.outlook_service import build_outlook
+from app.services.rain_service import get_zone
 from app.services.station_service import (
     HISTORY_DAYS,
     RANGES,
@@ -62,7 +64,31 @@ async def station_current(request: Request):
     report, latest = await build_station()
     if not report:
         return json({"success": True, "configured": False})
-    return json({"success": True, "configured": True, **report.current(latest)})
+
+    # Two hours of rows is enough to know what fell in the last one
+    device_id = await db.get_rain_device_id()
+    since = (report.now - timedelta(hours=2)).replace(tzinfo=None)
+    recent = await db.get_rain_since(device_id, since.isoformat(timespec="seconds"))
+
+    return json(
+        {
+            "success": True,
+            "configured": True,
+            **report.current(latest),
+            "insights": report.insights(latest, recent),
+        }
+    )
+
+
+@station_bp.get("/api/station/outlook")
+async def station_outlook(request: Request):
+    """Forecast, official alerts, air quality, river, radar and moon."""
+    device_id = await db.get_rain_device_id()
+    device = await db.get_device(device_id) if device_id else None
+    if not device or device.lat is None or device.lon is None:
+        return json({"success": True, "configured": False})
+    outlook = await build_outlook(device.lat, device.lon, get_zone(device.timezone))
+    return json({"success": True, "configured": True, **outlook})
 
 
 @station_bp.get("/api/station/history")

@@ -212,6 +212,12 @@ The dashboard updates live over Server-Sent Events (`GET /api/station/stream`).
 The station uploads every 15 seconds; history keeps one row per five minutes,
 plus every change in the rain count.
 
+`GET /api/station/outlook` adds the 7 day forecast (Open-Meteo), official alerts
+and radar (US National Weather Service), air quality, moon phase and a river
+level from NOAA. The river gauge defaults to `MVEW1` (Skagit River near Mount
+Vernon, WA); set the `RIVER_GAUGE` environment variable to change it, or set it
+empty to hide the river. Alerts and radar only cover the United States.
+
 Public account registration is disabled. Create users with `create_admin.py`.
 
 ## Admin Web Interface

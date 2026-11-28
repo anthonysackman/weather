@@ -197,6 +197,16 @@ class Database:
                 row = await cursor.fetchone()
                 return row[0] if row else None
 
+    async def get_rain_since(self, device_id: str, since: str) -> List[tuple]:
+        """Individual (received_at, new_tips, mm_per_tip) rows from `since`."""
+        async with aiosqlite.connect(self.db_path) as db:
+            async with db.execute(
+                "SELECT received_at, new_tips, mm_per_tip FROM rain_readings "
+                "WHERE device_id = ? AND received_at >= ? ORDER BY id",
+                (device_id, since),
+            ) as cursor:
+                return [tuple(row) for row in await cursor.fetchall()]
+
     async def get_rain_readings(self, device_id: str) -> List[tuple]:
         """
         A device's rain as (received_at, new_tips, mm_per_tip), combined by hour.
