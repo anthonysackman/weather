@@ -534,6 +534,14 @@
     
     <script>
         let authCredentials = null;
+
+        // fetch() that includes the signed-in admin's credentials
+        function authFetch(url, options = {}) {
+            return fetch(url, {
+                ...options,
+                headers: { ...options.headers, 'Authorization': `Basic ${authCredentials}` }
+            });
+        }
         
         // Login form handler
         document.getElementById('login-form').addEventListener('submit', async (e) => {
@@ -871,7 +879,7 @@
                 responseDiv.style.display = 'block';
                 responseDiv.textContent = 'Loading...';
                 
-                const response = await fetch(`/api/device/${deviceId}/esp`);
+                const response = await authFetch(`/api/device/${deviceId}/esp`);
                 const data = await response.json();
                 
                 responseDiv.textContent = JSON.stringify(data, null, 2);
@@ -910,7 +918,7 @@
                 responseDiv.textContent = 'Loading...';
                 
                 const url = `/api/device/${deviceId}/data${params.toString() ? '?' + params.toString() : ''}`;
-                const response = await fetch(url);
+                const response = await authFetch(url);
                 const data = await response.json();
                 
                 responseDiv.textContent = JSON.stringify(data, null, 2);
@@ -923,7 +931,7 @@
         
         async function loadUsers() {
             try {
-                const response = await fetch('/api/admin/users');
+                const response = await authFetch('/api/admin/users');
                 
                 if (!response.ok) {
                     throw new Error('Failed to load users');
@@ -977,7 +985,7 @@
         
         async function updateUserRole(userId, newRole) {
             try {
-                const response = await fetch(`/api/admin/users/${userId}/role`, {
+                const response = await authFetch(`/api/admin/users/${userId}/role`, {
                     method: 'PUT',
                     headers: {
                         'Content-Type': 'application/json'
@@ -1005,7 +1013,7 @@
             }
             
             try {
-                const response = await fetch(`/api/admin/users/${userId}`, {
+                const response = await authFetch(`/api/admin/users/${userId}`, {
                     method: 'DELETE'
                 });
                 
@@ -1030,7 +1038,7 @@
             }
             
             try {
-                const response = await fetch(`/api/users/${userId}/api-keys`, {
+                const response = await authFetch(`/api/users/${userId}/api-keys`, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json'
@@ -1066,7 +1074,7 @@
         
         async function loadAPIKeys() {
             try {
-                const response = await fetch('/api/admin/api-keys');
+                const response = await authFetch('/api/admin/api-keys');
                 
                 if (!response.ok) {
                     throw new Error('Failed to load API keys');
@@ -1120,7 +1128,7 @@
             }
             
             try {
-                const response = await fetch(`/api/api-keys/${keyId}`, {
+                const response = await authFetch(`/api/api-keys/${keyId}`, {
                     method: 'DELETE'
                 });
                 
