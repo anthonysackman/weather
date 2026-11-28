@@ -1,0 +1,266 @@
+"""Station sensor history beside Open-Meteo estimates and the year before."""
+
+import logging
+import time
+from datetime import date, datetime, timedelta, timezone
+from typing import Dict, List, Optional
+from zoneinfo import ZoneInfo
+
+import httpx
+
+from app.services.rain_service import (
+    ARCHIVE_URL,
+    CACHE_SECONDS,
+    FULL_DAY_HOURS,
+    MM_PER_INCH,
+    ONLINE_WINDOW,
+    RETRY_SECONDS,
+    RainReport,
+    date_range,
+    parse_utc,
+    same_day_last_year,
+)
+
+logger = logging.getLogger(__name__)
+
+INHG_PER_HPA = 0.0295300
+METRICS = ("temperature", "humidity", "pressure")
+# range name: (number of points, hourly or daily)
+RANGES = {"24h": (24, True), "7d": (168, True), "30d": (30, False), "1y": (365, False)}
+# Enough history to put a year of data beside the year before it
+HISTORY_DAYS = 365 * 2 + 3
+
+_cache: Dict[tuple, dict] = {}
+
+
+def fahrenheit(celsius: Optional[float]) -> Optional[float]:
+    return None if celsius is None else celsius * 9 / 5 + 32
+
+
+def inches_of_mercury(hpa: Optional[float]) -> Optional[float]:
+    return None if hpa is None else hpa * INHG_PER_HPA
+
+
+def rounded(value: Optional[float], places: int = 2) -> Optional[float]:
+    return None if value is None else round(value, places)
+
+
+def mean(values: list) -> Optional[float]:
+    values = [v for v in values if v is not None]
+    return sum(values) / len(values) if values else None
+
+
+def hour_key(when: datetime) -> str:
+    return when.strftime("%Y-%m-%dT%H")
+
+
+async def get_model_hours(
+    lat: float, lon: float, today: date
+) -> Optional[Dict[str, dict]]:
+    """Hourly Open-Meteo values keyed by UTC hour, cached. None if unavailable."""
+    key = (lat, lon)
+    cached = _cache.get(key)
+    now = time.monotonic()
+    if cached and cached["today"] == today and now < cached["expires"]:
+        return cached["data"]
+
+    params = {
+        "latitude": f"{lat:.4f}",
+        "longitude": f"{lon:.4f}",
+        "start_date": (today - timedelta(days=HISTORY_DAYS)).isoformat(),
+        # Hours are requested in UTC, so ask through today's UTC date
+        "end_date": datetime.now(timezone.utc).date().isoformat(),
+        "hourly": "temperature_2m,relative_humidity_2m,surface_pressure,rain",
+        "temperature_unit": "fahrenheit",
+        "precipitation_unit": "inch",
+        "timezone": "GMT",
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await client.get(ARCHIVE_URL, params=params)
+            response.raise_for_status()
+            hourly = response.json()["hourly"]
+        data = {
+            stamp[:13]: {
+                "temperature": temperature,
+                "humidity": humidity,
+                "pressure": inches_of_mercury(pressure),
+                "rain": rain,
+            }
+            for stamp, temperature, humidity, pressure, rain in zip(
+                hourly["time"],
+                hourly["temperature_2m"],
+                hourly["relative_humidity_2m"],
+                hourly["surface_pressure"],
+                hourly["rain"],
+            )
+        }
+        expires = now + CACHE_SECONDS
+    except Exception as e:
+        logger.error(f"Open-Meteo hourly request failed: {e}")
+        data = cached["data"] if cached else None  # Fall back to older data
+        expires = now + RETRY_SECONDS
+
+    _cache[key] = {"today": today, "expires": expires, "data": data}
+    return data
+
+
+class StationReport:
+    def __init__(
+        self,
+        sensor_hours: List[dict],
+        model: Optional[Dict[str, dict]],
+        rain_readings: List[tuple],
+        rain: RainReport,
+        zone: ZoneInfo,
+        now: datetime,
+    ):
+        self.now = now
+        self.zone = zone
+        self.today = now.astimezone(zone).date()
+        self.history_available = model is not None
+        self.rain = rain
+        current_hour = hour_key(now)
+
+        # The model includes forecast hours, which are not history
+        self.model = {k: v for k, v in (model or {}).items() if k <= current_hour}
+
+        self.station = {
+            row["hour"]: {
+                "temperature": fahrenheit(row["temperature_c"]),
+                "humidity": row["humidity"],
+                "pressure": inches_of_mercury(row["pressure_hpa"]),
+                "low": fahrenheit(row["low_c"]),
+                "high": fahrenheit(row["high_c"]),
+            }
+            for row in sensor_hours
+        }
+
+        self.gauge_hours: Dict[str, float] = {}
+        previous = None
+        for received_at, new_tips, mm_per_tip in rain_readings:
+            when = parse_utc(received_at)
+            inches = new_tips * mm_per_tip / MM_PER_INCH
+            # Catch-up tips after a long outage don't belong to this hour
+            if previous and when - previous > timedelta(hours=24):
+                inches = 0.0
+            key = hour_key(when)
+            self.gauge_hours[key] = self.gauge_hours.get(key, 0.0) + inches
+            previous = when
+
+        self.station_days = self._by_local_day(self.station)
+        self.model_days = self._by_local_day(self.model)
+
+    def _by_local_day(self, hours: Dict[str, dict]) -> Dict[date, list]:
+        days: Dict[date, list] = {}
+        for key, values in hours.items():
+            when = parse_utc(key + ":00")
+            days.setdefault(when.astimezone(self.zone).date(), []).append(values)
+        return days
+
+    def _station_day(self, day: date, metric: str) -> Optional[float]:
+        """Daily average, only for days the station covered (or today so far)."""
+        values = [h[metric] for h in self.station_days.get(day, [])]
+        values = [v for v in values if v is not None]
+        if day != self.today and len(values) < FULL_DAY_HOURS:
+            return None
+        return mean(values)
+
+    def _model_day(self, day: date, metric: str) -> Optional[float]:
+        return mean([h[metric] for h in self.model_days.get(day, [])])
+
+    def current(self, latest: Optional[dict]) -> dict:
+        at = parse_utc(latest["received_at"]) if latest else None
+        today = self.station_days.get(self.today, [])
+        lows = [h["low"] for h in today if h["low"] is not None]
+        highs = [h["high"] for h in today if h["high"] is not None]
+        estimate = self.model.get(max(self.model)) if self.model else None
+        latest = latest or {}
+
+        return {
+            "units": {"temperature": "F", "humidity": "%", "pressure": "inHg", "rain": "in"},
+            "gauge_online": self.rain.online,
+            "history_available": self.history_available,
+            "current": {
+                "temperature": rounded(fahrenheit(latest.get("temperature_c")), 1),
+                "humidity": rounded(latest.get("humidity"), 0),
+                "pressure": rounded(inches_of_mercury(latest.get("pressure_hpa"))),
+                "at": at.isoformat() if at else None,
+                "online": bool(at and self.now - at <= ONLINE_WINDOW),
+            },
+            "estimate": {
+                metric: rounded(estimate.get(metric) if estimate else None)
+                for metric in METRICS
+            },
+            "today": {
+                "high": rounded(max(highs), 1) if highs else None,
+                "low": rounded(min(lows), 1) if lows else None,
+                "rain": self.rain.total(self.today, self.today),
+            },
+        }
+
+    def history(self, name: str) -> dict:
+        count, hourly = RANGES[name]
+        points = self._hourly(count) if hourly else self._daily(count)
+        return {
+            "range": name,
+            "resolution": "hour" if hourly else "day",
+            "history_available": self.history_available,
+            "points": points,
+        }
+
+    def _hourly(self, count: int) -> list:
+        end = self.now.replace(minute=0, second=0, microsecond=0)
+        points = []
+        for offset in range(count - 1, -1, -1):
+            when = end - timedelta(hours=offset)
+            key = hour_key(when)
+            before = datetime.combine(
+                same_day_last_year(when.date()), when.timetz()
+            )
+            before_key = hour_key(before)
+            point = {"time": when.isoformat()}
+            for metric in METRICS:
+                last = self.station.get(before_key, {}).get(metric)
+                if last is None:
+                    last = self.model.get(before_key, {}).get(metric)
+                point[metric] = {
+                    "station": rounded(self.station.get(key, {}).get(metric)),
+                    "estimate": rounded(self.model.get(key, {}).get(metric)),
+                    "last_year": rounded(last),
+                }
+            last_rain = self.gauge_hours.get(before_key)
+            if last_rain is None:
+                last_rain = self.model.get(before_key, {}).get("rain")
+            point["rain"] = {
+                "station": rounded(self.gauge_hours.get(key), 3),
+                "estimate": rounded(self.model.get(key, {}).get("rain"), 3),
+                "last_year": rounded(last_rain, 3),
+            }
+            points.append(point)
+        return points
+
+    def _daily(self, count: int) -> list:
+        points = []
+        for day in date_range(self.today - timedelta(days=count - 1), self.today):
+            before = same_day_last_year(day)
+            point = {"time": day.isoformat()}
+            for metric in METRICS:
+                last = self._station_day(before, metric)
+                if last is None:
+                    last = self._model_day(before, metric)
+                point[metric] = {
+                    "station": rounded(self._station_day(day, metric)),
+                    "estimate": rounded(self._model_day(day, metric)),
+                    "last_year": rounded(last),
+                }
+            # Daily rain follows the same rules as the rain page
+            inches, source = self.rain.day(day)
+            point["rain"] = {
+                "station": rounded(inches, 3) if source == "gauge" else None,
+                "estimate": rounded(inches, 3) if source == "estimate" else None,
+                "last_year": self.rain.total(before, before),
+            }
+            points.append(point)
+        return points

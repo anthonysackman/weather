@@ -20,11 +20,18 @@ rain_bp = Blueprint("rain", url_prefix="")
 MAX_TOTAL_TIPS = 10_000_000
 MAX_MM_PER_TIP = 10
 
+# Optional sensor values and the ranges the chip can actually measure
+SENSOR_LIMITS = {
+    "temperature_c": (-40, 85),
+    "humidity": (0, 100),
+    "pressure_hpa": (300, 1100),
+}
+
 
 @rain_bp.post("/api/device/<device_id>/rain")
 @require_auth()  # Accept both session and API key auth
 async def upload_rain(request: Request, device_id: str):
-    """Receive the gauge's running tip count."""
+    """Receive the station's running tip count and optional sensor values."""
     device = await db.get_device(device_id)
     if not device:
         return json({"success": False, "error": "Device not found"}, status=404)
@@ -59,9 +66,18 @@ async def upload_rain(request: Request, device_id: str):
 
     now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
     new_tips = await db.add_rain_reading(device_id, total_tips, mm_per_tip, now)
+    # A bad sensor value is dropped so it never blocks the rain upload
+    sensor = {
+        name: data[name]
+        for name, (low, high) in SENSOR_LIMITS.items()
+        if type(data.get(name)) in (int, float) and low <= data[name] <= high
+    }
+    if sensor:
+        await db.add_sensor_reading(device_id, now, sensor)
+
     await db.update_device_heartbeat(device_id)
 
-    return json({"success": True, "new_tips": new_tips})
+    return json({"success": True, "new_tips": new_tips, "sensor_saved": sorted(sensor)})
 
 
 async def build_report() -> Optional[RainReport]:
@@ -79,12 +95,12 @@ async def build_report() -> Optional[RainReport]:
 
     model = None
     if device.lat is not None and device.lon is not None:
-        # Far enough back to compare the last 30 days with the year before
+        # Far enough back to compare a full year with the year before it
         model = await get_model_history(
             device.lat,
             device.lon,
             zone.key,
-            date(today.year - 2, 12, 1),
+            today - timedelta(days=732),
             today - timedelta(days=1),
         )
 

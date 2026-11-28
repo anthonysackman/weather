@@ -9,6 +9,7 @@ from app.api.docs import docs_bp
 from app.api.auth import auth_bp
 from app.api.users import users_bp
 from app.api.rain import rain_bp
+from app.api.station import station_bp
 from app.database.db import db
 from app.database.migrations import run_migrations
 import os
@@ -70,6 +71,7 @@ app.blueprint(docs_bp)
 app.blueprint(auth_bp)
 app.blueprint(users_bp)
 app.blueprint(rain_bp)
+app.blueprint(station_bp)
 
 if __name__ == "__main__":
     import os

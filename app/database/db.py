@@ -112,6 +112,24 @@ class Database:
                 "ON rain_readings(device_id, received_at)"
             )
 
+            # Temperature, humidity and pressure sent by the station
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sensor_readings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    device_id TEXT NOT NULL,
+                    received_at TEXT NOT NULL,
+                    temperature_c REAL,
+                    humidity REAL,
+                    pressure_hpa REAL
+                )
+            """
+            )
+            await db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_sensor_device_time "
+                "ON sensor_readings(device_id, received_at)"
+            )
+
             await db.commit()
             logger.info(f"Database initialized at {self.db_path}")
 
@@ -158,14 +176,63 @@ class Database:
                 return row[0] if row else None
 
     async def get_rain_readings(self, device_id: str) -> List[tuple]:
-        """All readings for a device as (received_at, new_tips, mm_per_tip)."""
+        """
+        A device's rain as (received_at, new_tips, mm_per_tip), combined by hour.
+        received_at is the last upload in that hour.
+        """
         async with aiosqlite.connect(self.db_path) as db:
             async with db.execute(
-                "SELECT received_at, new_tips, mm_per_tip FROM rain_readings "
-                "WHERE device_id = ? ORDER BY id",
+                "SELECT MAX(received_at) AS latest, SUM(new_tips), mm_per_tip "
+                "FROM rain_readings WHERE device_id = ? "
+                "GROUP BY substr(received_at, 1, 13), mm_per_tip ORDER BY latest",
                 (device_id,),
             ) as cursor:
                 return [tuple(row) for row in await cursor.fetchall()]
+
+    # Sensor operations
+    async def add_sensor_reading(
+        self, device_id: str, received_at: str, values: dict
+    ) -> None:
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute(
+                "INSERT INTO sensor_readings "
+                "(device_id, received_at, temperature_c, humidity, pressure_hpa) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (
+                    device_id,
+                    received_at,
+                    values.get("temperature_c"),
+                    values.get("humidity"),
+                    values.get("pressure_hpa"),
+                ),
+            )
+            await db.commit()
+
+    async def get_latest_sensor_reading(self, device_id: str) -> Optional[dict]:
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT * FROM sensor_readings WHERE device_id = ? "
+                "ORDER BY id DESC LIMIT 1",
+                (device_id,),
+            ) as cursor:
+                row = await cursor.fetchone()
+                return dict(row) if row else None
+
+    async def get_sensor_hours(self, device_id: str, since: str) -> List[dict]:
+        """Hourly averages, highs and lows of readings received after `since`."""
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT substr(received_at, 1, 13) AS hour, "
+                "AVG(temperature_c) AS temperature_c, "
+                "MIN(temperature_c) AS low_c, MAX(temperature_c) AS high_c, "
+                "AVG(humidity) AS humidity, AVG(pressure_hpa) AS pressure_hpa "
+                "FROM sensor_readings WHERE device_id = ? AND received_at >= ? "
+                "GROUP BY hour",
+                (device_id, since),
+            ) as cursor:
+                return [dict(row) for row in await cursor.fetchall()]
 
     # Device operations
     async def create_device(self, device: Device) -> Optional[Device]:

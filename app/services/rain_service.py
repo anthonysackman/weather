@@ -96,6 +96,7 @@ class RainReport:
         now: datetime,
     ):
         self.now = now
+        self.zone = zone
         self.today = now.astimezone(zone).date()
         self.model = model or {}
         self.history_available = model is not None

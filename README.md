@@ -198,6 +198,16 @@ device owner or an admin.
 
 Both show the gauge that uploaded most recently, at the address of its device.
 
+### Weather dashboard
+
+`/station` is a public dashboard for temperature, humidity, pressure and rain
+over 24 hours, 7 days, 30 days or a year, beside the same dates last year.
+Open-Meteo estimates are drawn next to the station's own readings.
+
+The upload above also accepts optional `temperature_c`, `humidity` and
+`pressure_hpa`. Public data: `GET /api/station` (current conditions) and
+`GET /api/station/history?range=24h|7d|30d|1y`.
+
 Public account registration is disabled. Create users with `create_admin.py`.
 
 ## Admin Web Interface

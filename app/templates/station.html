@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Weather Station</title>
+    <style>
+        :root {
+            color-scheme: light;
+            --page: #f2f2ef;
+            --surface: #fcfcfb;
+            --text: #0b0b0b;
+            --muted: #52514e;
+            --grid: #e4e3df;
+            --station: #2a78d6;
+            --estimate: #eb6834;
+            --last-year: #1baf7a;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                color-scheme: dark;
+                --page: #111110;
+                --surface: #1a1a19;
+                --text: #f0efec;
+                --muted: #c3c2b7;
+                --grid: #33332f;
+                --station: #3987e5;
+                --estimate: #d95926;
+                --last-year: #199e70;
+            }
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 16px;
+            background: var(--page);
+            color: var(--text);
+            font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        }
+        main { max-width: 1100px; margin: 0 auto; }
+        a { color: var(--station); }
+        h1 { margin: 8px 0 4px; font-size: 26px; }
+        h2 { margin: 0 0 12px; font-size: 17px; }
+        .status, .note { color: var(--muted); font-size: 14px; }
+        .tiles {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+            gap: 12px;
+            margin: 16px 0;
+        }
+        .tile, .card { background: var(--surface); border-radius: 10px; padding: 16px; }
+        .tile .label { color: var(--muted); font-size: 13px; }
+        .tile .value { font-size: 30px; font-weight: 600; margin: 4px 0; }
+        .tile .detail { color: var(--muted); font-size: 13px; }
+        .ranges { display: flex; gap: 8px; margin: 24px 0 12px; flex-wrap: wrap; }
+        .ranges button {
+            border: 1px solid var(--grid);
+            background: var(--surface);
+            color: var(--text);
+            border-radius: 8px;
+            padding: 8px 14px;
+            font: inherit;
+            cursor: pointer;
+        }
+        .ranges button[aria-pressed="true"] {
+            border-color: var(--station);
+            box-shadow: inset 0 0 0 1px var(--station);
+            font-weight: 600;
+        }
+        .charts {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr));
+            gap: 16px;
+        }
+        .card { min-width: 0; }
+        .chart { position: relative; height: 260px; }
+        details { margin-top: 12px; font-size: 14px; }
+        .table-wrap { max-height: 300px; overflow: auto; }
+        table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+        th, td { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--grid); }
+        th:first-child, td:first-child { text-align: left; }
+        [hidden] { display: none !important; }
+    </style>
+</head>
+<body>
+<main>
+    <nav><a href="/rain">Rain details &rarr;</a></nav>
+    <h1>Weather Station</h1>
+    <div class="status" id="status">Loading…</div>
+
+    <div id="content" hidden>
+        <div class="tiles" id="tiles"></div>
+
+        <div class="ranges" role="group" aria-label="Time range">
+            <button type="button" data-range="24h">24 hours</button>
+            <button type="button" data-range="7d">7 days</button>
+            <button type="button" data-range="30d">30 days</button>
+            <button type="button" data-range="1y">1 year</button>
+        </div>
+
+        <div class="charts" id="charts"></div>
+
+        <p class="note">
+            <strong>Station</strong> is measured by this station.
+            <strong>Estimate</strong> is modelled weather for the area from
+            <a href="https://open-meteo.com/">Open-Meteo</a>.
+            <strong>Last year</strong> is the same dates a year earlier, using station
+            data where there is any and the estimate otherwise. Ranges of 30 days or
+            more show daily averages and rain totals.
+        </p>
+    </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<script>
+    const METRICS = [
+        { key: 'temperature', title: 'Temperature (°F)', unit: '°F', places: 1, type: 'line' },
+        { key: 'humidity', title: 'Humidity (%)', unit: '%', places: 0, type: 'line' },
+        { key: 'pressure', title: 'Pressure (inHg)', unit: ' inHg', places: 2, type: 'line' },
+        { key: 'rain', title: 'Rain (inches)', unit: ' in', places: 2, type: 'bar' },
+    ];
+    const REFRESH_MS = 5 * 60 * 1000;
+    const charts = {};
+    let range = '24h';
+    try { range = localStorage.getItem('station-range') || range; } catch (e) { /* storage blocked */ }
+
+    const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    const show = (value, places, unit = '') =>
+        value === null || value === undefined ? '—' : `${value.toFixed(places)}${unit}`;
+
+    function label(time, resolution) {
+        if (resolution === 'day') {
+            const [year, month, day] = time.split('-').map(Number);
+            return new Date(year, month - 1, day).toLocaleDateString([], { month: 'short', day: 'numeric' });
+        }
+        const when = new Date(time);
+        const options = range === '24h'
+            ? { hour: 'numeric' }
+            : { month: 'short', day: 'numeric', hour: 'numeric' };
+        return when.toLocaleString([], options);
+    }
+
+    async function getJson(url) {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        return response.json();
+    }
+
+    function showCurrent(data) {
+        const { current, estimate, today } = data;
+        const when = current.at ? new Date(current.at).toLocaleString() : null;
+        let status = data.gauge_online ? 'Station online' : 'Station offline';
+        if (!when) status += ' · no sensor readings yet';
+        else if (!current.online) status += ` · sensor last read ${when}`;
+        else status += ` · updated ${when}`;
+        if (!data.history_available) status += ' · estimates are unavailable right now';
+        document.getElementById('status').textContent = status;
+
+        const tiles = [
+            ['Temperature', show(current.temperature, 1, '°F'),
+                `Today ${show(today.low, 0, '°')} to ${show(today.high, 0, '°')} · estimate ${show(estimate.temperature, 0, '°')}`],
+            ['Humidity', show(current.humidity, 0, '%'), `Estimate ${show(estimate.humidity, 0, '%')}`],
+            ['Pressure', show(current.pressure, 2, ' inHg'), `Estimate ${show(estimate.pressure, 2, ' inHg')}`],
+            ['Rain today', show(today.rain, 2, ' in'), 'From the rain gauge'],
+        ];
+        document.getElementById('tiles').innerHTML = tiles.map(([name, value, detail]) => `
+            <div class="tile">
+                <div class="label">${name}</div>
+                <div class="value">${value}</div>
+                <div class="detail">${detail}</div>
+            </div>`).join('');
+    }
+
+    function buildCards() {
+        document.getElementById('charts').innerHTML = METRICS.map(m => `
+            <section class="card">
+                <h2>${m.title}</h2>
+                <div class="chart"><canvas id="${m.key}"></canvas></div>
+                <details><summary>Show as table</summary><div class="table-wrap" id="${m.key}-table"></div></details>
+            </section>`).join('');
+    }
+
+    function dataset(metric, name, colorName, data) {
+        const color = css(colorName);
+        if (metric.type === 'bar') {
+            return { label: name, data, backgroundColor: color, borderRadius: 4,
+                     stack: name === 'Last year' ? 'before' : name };
+        }
+        // A lone reading has no line to draw, so mark it with a point
+        const isolated = context => {
+            const i = context.dataIndex;
+            return data[i] !== null && (data[i - 1] ?? null) === null && (data[i + 1] ?? null) === null;
+        };
+        return {
+            label: name, data, borderColor: color, backgroundColor: color, borderWidth: 2,
+            pointRadius: context => isolated(context) ? 4 : 0, pointHoverRadius: 4,
+        };
+    }
+
+    function drawChart(metric, labels, points) {
+        const series = [['Station', '--station', 'station'], ['Estimate', '--estimate', 'estimate'],
+                        ['Last year', '--last-year', 'last_year']];
+        const ticks = { color: css('--muted'), maxRotation: 0, autoSkipPadding: 16 };
+        const y = { ticks, grid: { color: css('--grid') } };
+        if (metric.key === 'rain') Object.assign(y, { beginAtZero: true, suggestedMax: 0.1 });
+        if (metric.key === 'humidity') Object.assign(y, { suggestedMin: 0, max: 100 });
+
+        if (charts[metric.key]) charts[metric.key].destroy();
+        charts[metric.key] = new Chart(document.getElementById(metric.key), {
+            type: metric.type,
+            data: {
+                labels,
+                datasets: series.map(([name, color, field]) =>
+                    dataset(metric, name, color, points.map(p => p[metric.key][field]))),
+            },
+            options: {
+                maintainAspectRatio: false,
+                animation: false,
+                interaction: { mode: 'index', intersect: false },
+                scales: { x: { ticks, grid: { display: false } }, y },
+                plugins: {
+                    legend: { labels: { color: css('--text') } },
+                    tooltip: {
+                        filter: item => item.raw !== null,
+                        callbacks: {
+                            label: item => `${item.dataset.label}: ${show(item.parsed.y, metric.places, metric.unit)}`,
+                        },
+                    },
+                },
+            },
+        });
+
+        const rows = points.map((p, i) => [labels[i],
+            ...series.map(([, , field]) => show(p[metric.key][field], metric.places))]).reverse();
+        const cells = (row, tag) => row.map(cell => `<${tag}>${cell}</${tag}>`).join('');
+        document.getElementById(`${metric.key}-table`).innerHTML = `<table>
+            <thead><tr>${cells(['Time', 'Station', 'Estimate', 'Last year'], 'th')}</tr></thead>
+            <tbody>${rows.map(row => `<tr>${cells(row, 'td')}</tr>`).join('')}</tbody>
+        </table>`;
+    }
+
+    async function loadHistory() {
+        const asked = range;
+        document.querySelectorAll('[data-range]').forEach(button =>
+            button.setAttribute('aria-pressed', button.dataset.range === asked));
+        const history = await getJson(`/api/station/history?range=${asked}`);
+        // Ignore a slow reply if another range was picked meanwhile
+        if (asked !== range || !history.configured) return;
+        const labels = history.points.map(p => label(p.time, history.resolution));
+        METRICS.forEach(metric => drawChart(metric, labels, history.points));
+    }
+
+    function fail(error) {
+        document.getElementById('status').textContent = `Could not load weather data: ${error.message}`;
+    }
+
+    async function load() {
+        try {
+            const current = await getJson('/api/station');
+            if (!current.configured) {
+                document.getElementById('status').textContent = "Waiting for the station's first upload.";
+                return;
+            }
+            showCurrent(current);
+            document.getElementById('content').hidden = false;
+            await loadHistory();
+        } catch (error) {
+            fail(error);
+        }
+    }
+
+    buildCards();
+    if (!document.querySelector(`[data-range="${range}"]`)) range = '24h';
+    document.querySelectorAll('[data-range]').forEach(button => button.addEventListener('click', () => {
+        range = button.dataset.range;
+        try { localStorage.setItem('station-range', range); } catch (e) { /* storage blocked */ }
+        loadHistory().catch(fail);
+    }));
+    load();
+    setInterval(load, REFRESH_MS);
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', load);
+</script>
+</body>
+</html>
