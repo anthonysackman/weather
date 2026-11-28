@@ -93,8 +93,79 @@ class Database:
                 "CREATE INDEX IF NOT EXISTS idx_user_id_api_keys ON api_keys(user_id)"
             )
 
+            # Rain gauge uploads. total_tips is the gauge's running counter,
+            # new_tips is the increase since the previous upload.
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS rain_readings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    device_id TEXT NOT NULL,
+                    received_at TEXT NOT NULL,
+                    total_tips INTEGER NOT NULL,
+                    new_tips INTEGER NOT NULL,
+                    mm_per_tip REAL NOT NULL
+                )
+            """
+            )
+            await db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_rain_device_time "
+                "ON rain_readings(device_id, received_at)"
+            )
+
             await db.commit()
             logger.info(f"Database initialized at {self.db_path}")
+
+    # Rain operations
+    async def add_rain_reading(
+        self, device_id: str, total_tips: int, mm_per_tip: float, received_at: str
+    ) -> int:
+        """Store a gauge upload and return the number of new tips it represents."""
+        async with aiosqlite.connect(self.db_path) as db:
+            # Lock before reading so two uploads can't count the same tips
+            await db.execute("BEGIN IMMEDIATE")
+            async with db.execute(
+                "SELECT total_tips FROM rain_readings WHERE device_id = ? "
+                "ORDER BY id DESC LIMIT 1",
+                (device_id,),
+            ) as cursor:
+                last = await cursor.fetchone()
+
+            if last is None:
+                new_tips = 0  # First upload only sets the starting point
+            elif total_tips >= last[0]:
+                new_tips = total_tips - last[0]
+            else:
+                new_tips = total_tips  # The gauge counter was reset
+
+            await db.execute(
+                "INSERT INTO rain_readings "
+                "(device_id, received_at, total_tips, new_tips, mm_per_tip) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (device_id, received_at, total_tips, new_tips, mm_per_tip),
+            )
+            await db.commit()
+            return new_tips
+
+    async def get_rain_device_id(self) -> Optional[str]:
+        """Device that uploaded rain data most recently, if any."""
+        async with aiosqlite.connect(self.db_path) as db:
+            async with db.execute(
+                "SELECT r.device_id FROM rain_readings r "
+                "JOIN devices d ON d.device_id = r.device_id "
+                "ORDER BY r.id DESC LIMIT 1"
+            ) as cursor:
+                row = await cursor.fetchone()
+                return row[0] if row else None
+
+    async def get_rain_readings(self, device_id: str) -> List[tuple]:
+        """All readings for a device as (received_at, new_tips, mm_per_tip)."""
+        async with aiosqlite.connect(self.db_path) as db:
+            async with db.execute(
+                "SELECT received_at, new_tips, mm_per_tip FROM rain_readings "
+                "WHERE device_id = ? ORDER BY id",
+                (device_id,),
+            ) as cursor:
+                return [tuple(row) for row in await cursor.fetchall()]
 
     # Device operations
     async def create_device(self, device: Device) -> Optional[Device]:

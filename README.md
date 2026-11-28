@@ -170,6 +170,36 @@ These endpoints are available for testing:
 - `GET /moon?lat=25.7617&lon=-80.1918` - Moon phase test
 - `GET /combined?city=Miami&state=FL` - Combined test
 
+## Rain Gauge
+
+A public page at `/rain` shows gauge rainfall against the same dates last year.
+Days the gauge did not fully cover are filled with modelled rain from Open-Meteo.
+
+### Upload (ESP32)
+
+```
+POST /api/device/{device_id}/rain
+Authorization: Bearer key_id:key_secret
+Content-Type: application/json
+
+{"total_tips": 42, "mm_per_tip": 0.169}
+```
+
+`total_tips` is the gauge's running counter. The server stores the increase since
+the previous upload, so repeated or missed uploads do not double or lose tips.
+The first upload only sets the starting point. Upload every 5 minutes, even when
+it is dry, so dry days can be told apart from outages. The key must belong to the
+device owner or an admin.
+
+### Public data (No Auth Required)
+
+- `GET /api/rain` - totals for displays (inches)
+- `GET /api/rain/history` - daily, monthly and running totals
+
+Both show the gauge that uploaded most recently, at the address of its device.
+
+Public account registration is disabled. Create users with `create_admin.py`.
+
 ## Admin Web Interface
 
 Access the admin interface at `http://localhost:8000/admin`

@@ -1,0 +1,122 @@
+"""Rain gauge upload, public rain data and the rain page."""
+
+import logging
+import os
+from datetime import date, datetime, timedelta, timezone
+from typing import Optional
+
+from sanic import Blueprint
+from sanic.request import Request
+from sanic.response import html, json
+
+from app.auth.flexible_auth import require_auth
+from app.database.db import db
+from app.services.rain_service import RainReport, get_model_history, get_zone
+
+logger = logging.getLogger(__name__)
+
+rain_bp = Blueprint("rain", url_prefix="")
+
+MAX_TOTAL_TIPS = 10_000_000
+MAX_MM_PER_TIP = 10
+
+
+@rain_bp.post("/api/device/<device_id>/rain")
+@require_auth()  # Accept both session and API key auth
+async def upload_rain(request: Request, device_id: str):
+    """Receive the gauge's running tip count."""
+    device = await db.get_device(device_id)
+    if not device:
+        return json({"success": False, "error": "Device not found"}, status=404)
+
+    if request.ctx.user.id != device.user_id and request.ctx.user.role != "admin":
+        return json(
+            {"success": False, "error": "Unauthorized - you don't own this device"},
+            status=403,
+        )
+
+    try:
+        data = request.json
+        total_tips = data["total_tips"]
+        mm_per_tip = data["mm_per_tip"]
+        valid = (
+            type(total_tips) is int
+            and 0 <= total_tips <= MAX_TOTAL_TIPS
+            and type(mm_per_tip) in (int, float)
+            and 0 < mm_per_tip <= MAX_MM_PER_TIP
+        )
+    except Exception:
+        valid = False
+
+    if not valid:
+        return json(
+            {
+                "success": False,
+                "error": "Send JSON with total_tips (whole number) and mm_per_tip",
+            },
+            status=400,
+        )
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
+    new_tips = await db.add_rain_reading(device_id, total_tips, mm_per_tip, now)
+    await db.update_device_heartbeat(device_id)
+
+    return json({"success": True, "new_tips": new_tips})
+
+
+async def build_report() -> Optional[RainReport]:
+    """Report for the gauge that uploaded most recently. None before any upload."""
+    device_id = await db.get_rain_device_id()
+    if not device_id:
+        return None
+    device = await db.get_device(device_id)
+    if not device:
+        return None
+
+    zone = get_zone(device.timezone)
+    now = datetime.now(timezone.utc)
+    today = now.astimezone(zone).date()
+
+    model = None
+    if device.lat is not None and device.lon is not None:
+        # Far enough back to compare the last 30 days with the year before
+        model = await get_model_history(
+            device.lat,
+            device.lon,
+            zone.key,
+            date(today.year - 2, 12, 1),
+            today - timedelta(days=1),
+        )
+
+    readings = await db.get_rain_readings(device_id)
+    return RainReport(readings, model, zone, now)
+
+
+# The routes below are public. They must not include the device ID, name,
+# address or coordinates.
+@rain_bp.get("/api/rain")
+async def rain_summary(request: Request):
+    """Small summary for displays."""
+    report = await build_report()
+    if not report:
+        return json({"success": True, "configured": False})
+    return json({"success": True, "configured": True, **report.summary()})
+
+
+@rain_bp.get("/api/rain/history")
+async def rain_history(request: Request):
+    """Daily, monthly and running totals for the graphs."""
+    report = await build_report()
+    if not report:
+        return json({"success": True, "configured": False})
+    return json({"success": True, "configured": True, **report.history()})
+
+
+@rain_bp.get("/rain")
+async def rain_page(request: Request):
+    """Serve the public rain page."""
+    template_path = os.path.join(
+        os.path.dirname(os.path.dirname(__file__)), "templates", "rain.html"
+    )
+    with open(template_path, "r", encoding="utf-8") as f:
+        return html(f.read())

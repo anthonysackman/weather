@@ -58,17 +58,8 @@ async def login_page(request: Request):
 
 @pages_bp.get("/register")
 async def register_page(request: Request):
-    """Serve registration page."""
-    template_path = os.path.join(
-        os.path.dirname(os.path.dirname(__file__)), "templates", "register.html"
-    )
-    
-    try:
-        with open(template_path, "r", encoding="utf-8") as f:
-            content = f.read()
-        return html(content)
-    except Exception as e:
-        return html(f"<h1>Error loading registration page</h1><p>{str(e)}</p>", status=500)
+    """Public sign-up is turned off."""
+    return redirect("/login")
 
 
 @pages_bp.get("/dashboard")

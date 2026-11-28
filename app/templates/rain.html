@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rain Gauge</title>
+    <style>
+        :root {
+            color-scheme: light;
+            --page: #f2f2ef;
+            --surface: #fcfcfb;
+            --text: #0b0b0b;
+            --muted: #52514e;
+            --grid: #e4e3df;
+            --gauge: #2a78d6;
+            --estimate: #eb6834;
+            --last-year: #1baf7a;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                color-scheme: dark;
+                --page: #111110;
+                --surface: #1a1a19;
+                --text: #f0efec;
+                --muted: #c3c2b7;
+                --grid: #33332f;
+                --gauge: #3987e5;
+                --estimate: #d95926;
+                --last-year: #199e70;
+            }
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 16px;
+            background: var(--page);
+            color: var(--text);
+            font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        }
+        main { max-width: 960px; margin: 0 auto; }
+        h1 { margin: 8px 0 4px; font-size: 26px; }
+        h2 { margin: 0 0 12px; font-size: 17px; }
+        .status, .note { color: var(--muted); font-size: 14px; }
+        .tiles {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 12px;
+            margin: 16px 0;
+        }
+        .tile, .card {
+            background: var(--surface);
+            border-radius: 10px;
+            padding: 16px;
+        }
+        .tile .label { color: var(--muted); font-size: 13px; }
+        .tile .value { font-size: 28px; font-weight: 600; margin: 4px 0; }
+        .tile .compare { color: var(--muted); font-size: 13px; }
+        .card { margin-bottom: 16px; }
+        .chart { position: relative; height: 300px; }
+        details { margin-top: 12px; font-size: 14px; }
+        .table-wrap { max-height: 320px; overflow: auto; }
+        table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+        th, td { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--grid); }
+        th:first-child, td:first-child { text-align: left; }
+        [hidden] { display: none !important; }
+    </style>
+</head>
+<body>
+<main>
+    <h1>Rain Gauge</h1>
+    <div class="status" id="status">Loading…</div>
+
+    <div id="content" hidden>
+        <div class="tiles" id="tiles"></div>
+
+        <section class="card">
+            <h2>Last 30 days (inches)</h2>
+            <div class="chart"><canvas id="daily"></canvas></div>
+            <details><summary>Show as table</summary><div class="table-wrap" id="daily-table"></div></details>
+        </section>
+
+        <section class="card">
+            <h2>Monthly totals (inches)</h2>
+            <div class="chart"><canvas id="monthly"></canvas></div>
+            <details><summary>Show as table</summary><div class="table-wrap" id="monthly-table"></div></details>
+        </section>
+
+        <section class="card">
+            <h2>Running total for the year (inches)</h2>
+            <div class="chart"><canvas id="cumulative"></canvas></div>
+        </section>
+
+        <p class="note">
+            <strong>Gauge</strong> is measured by this rain gauge.
+            <strong>Estimate</strong> is modelled rain for the area from
+            <a href="https://open-meteo.com/">Open-Meteo</a>, used for days the gauge
+            did not fully cover. It can differ noticeably from a real gauge.
+            Snow is not included in estimates.
+        </p>
+    </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<script>
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const REFRESH_MS = 5 * 60 * 1000;
+    const charts = {};
+
+    const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    const inches = value => value === null || value === undefined ? '—' : value.toFixed(2);
+    const shortDate = iso => {
+        const [, month, day] = iso.split('-').map(Number);
+        return `${MONTHS[month - 1]} ${day}`;
+    };
+
+    async function getJson(url) {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        return response.json();
+    }
+
+    function showStatus(summary) {
+        const { online, last_reading_at } = summary.gauge;
+        const when = last_reading_at ? new Date(last_reading_at).toLocaleString() : 'never';
+        let text = `Gauge ${online ? 'online' : 'offline'} · last upload ${when}`;
+        if (!summary.history_available) text += ' · history estimates are unavailable right now';
+        document.getElementById('status').textContent = text;
+    }
+
+    function showTiles(summary) {
+        const previous = summary.last_year;
+        const tiles = [
+            ['Today', summary.today, previous.same_day],
+            ['Last 24 hours (gauge)', summary.last_24h, undefined],
+            ['Last 7 days', summary.last_7_days, previous.last_7_days],
+            ['This month', summary.month, previous.month],
+            ['This year', summary.year, previous.year],
+        ];
+        document.getElementById('tiles').innerHTML = tiles.map(([label, value, before]) => `
+            <div class="tile">
+                <div class="label">${label}</div>
+                <div class="value">${inches(value)} in</div>
+                <div class="compare">${before === undefined ? '&nbsp;' : `Last year: ${inches(before)} in`}</div>
+            </div>`).join('');
+    }
+
+    function showTable(id, headings, rows) {
+        const cells = (row, tag) => row.map(cell => `<${tag}>${cell}</${tag}>`).join('');
+        document.getElementById(id).innerHTML = `<table>
+            <thead><tr>${cells(headings, 'th')}</tr></thead>
+            <tbody>${rows.map(row => `<tr>${cells(row, 'td')}</tr>`).join('')}</tbody>
+        </table>`;
+    }
+
+    function drawChart(id, type, labels, datasets, stacked) {
+        const axis = {
+            stacked,
+            ticks: { color: css('--muted'), maxRotation: 0, autoSkipPadding: 12 },
+            grid: { color: css('--grid') },
+        };
+        if (charts[id]) charts[id].destroy();
+        charts[id] = new Chart(document.getElementById(id), {
+            type,
+            data: { labels, datasets },
+            options: {
+                maintainAspectRatio: false,
+                animation: false,
+                interaction: { mode: 'index', intersect: false },
+                scales: {
+                    x: { ...axis, grid: { display: false } },
+                    y: { ...axis, beginAtZero: true, suggestedMax: 0.1 },
+                },
+                plugins: {
+                    legend: { labels: { color: css('--text') } },
+                    tooltip: {
+                        filter: item => item.raw !== null,
+                        callbacks: {
+                            label: item => `${item.dataset.label}: ${inches(item.parsed.y)} in`,
+                        },
+                    },
+                },
+            },
+        });
+    }
+
+    function bars(label, color, data, stack) {
+        return {
+            label, data, stack,
+            backgroundColor: css(color),
+            borderColor: css('--surface'),
+            borderWidth: { left: 1, right: 1 },
+            borderRadius: 4,
+        };
+    }
+
+    function line(label, color, data) {
+        return {
+            label, data,
+            borderColor: css(color),
+            backgroundColor: css(color),
+            borderWidth: 2,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+        };
+    }
+
+    function showCharts(history) {
+        const { daily, monthly, cumulative } = history;
+        const bySource = source => daily.map(d => d.source === source ? d.inches : null);
+
+        drawChart('daily', 'bar', daily.map(d => shortDate(d.date)), [
+            bars('Gauge', '--gauge', bySource('gauge'), 'now'),
+            bars('Estimate', '--estimate', bySource('estimate'), 'now'),
+            bars('Last year', '--last-year', daily.map(d => d.last_year), 'before'),
+        ], true);
+        showTable('daily-table', ['Date', 'This year', 'Source', 'Last year'],
+            [...daily].reverse().map(d => [shortDate(d.date), inches(d.inches), d.source || '—', inches(d.last_year)]));
+
+        drawChart('monthly', 'bar', MONTHS, [
+            bars('Gauge', '--gauge', monthly.map(m => m.gauge), 'now'),
+            bars('Estimate', '--estimate', monthly.map(m => m.estimate), 'now'),
+            bars('Last year', '--last-year', monthly.map(m => m.last_year), 'before'),
+        ], true);
+        showTable('monthly-table', ['Month', 'Gauge', 'Estimate', 'Last year'],
+            monthly.map(m => [MONTHS[m.month - 1], inches(m.gauge), inches(m.estimate), inches(m.last_year)]));
+
+        drawChart('cumulative', 'line', cumulative.map(d => shortDate(d.date)), [
+            line('This year', '--gauge', cumulative.map(d => d.this_year)),
+            line('Last year', '--last-year', cumulative.map(d => d.last_year)),
+        ], false);
+    }
+
+    async function load() {
+        try {
+            const [summary, history] = await Promise.all([
+                getJson('/api/rain'),
+                getJson('/api/rain/history'),
+            ]);
+            if (!summary.configured || !history.configured) {
+                document.getElementById('status').textContent = "Waiting for the gauge's first upload.";
+                return;
+            }
+            showStatus(summary);
+            showTiles(summary);
+            document.getElementById('content').hidden = false;
+            showCharts(history);
+        } catch (error) {
+            document.getElementById('status').textContent = `Could not load rain data: ${error.message}`;
+        }
+    }
+
+    load();
+    setInterval(load, REFRESH_MS);
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', load);
+</script>
+</body>
+</html>
