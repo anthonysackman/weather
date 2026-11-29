@@ -94,6 +94,7 @@
         .hero p { margin: 4px 0; }
         .description { font-size: 22px; font-weight: 600; }
         .small { font-size: 13px; opacity: 0.9; }
+        .headline { font-size: 22px; font-weight: 600; }
 
         .card { background: var(--surface); border-radius: 12px; padding: 16px; min-width: 0; }
         .grid { display: grid; gap: 12px;
@@ -118,6 +119,18 @@
         .span { position: absolute; top: 0; height: 7px; border-radius: 4px;
                 background: linear-gradient(90deg, var(--station), var(--estimate)); }
         .right { text-align: right; }
+
+        .sky { display: flex; flex-wrap: wrap; gap: 12px; }
+        #tide-card { flex: 2 1 460px; }
+        #moon-card { flex: 1 1 280px; }
+        .chart.short { height: 150px; }
+        .events { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+                  margin: 10px 0; }
+        .events p { margin: 0; }
+        @media (max-width: 560px) { .events { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        .moon { display: flex; align-items: center; gap: 16px; }
+        .moon svg { width: 84px; height: 84px; flex: none; }
+        #moon-times { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; }
 
         .radar img { display: block; width: 100%; max-width: 600px; margin: 0 auto; border-radius: 8px; }
 
@@ -159,15 +172,40 @@
             <div id="hero-ahead"></div>
         </section>
 
-        <div id="forecast" hidden>
+        <h2>From your station</h2>
+        <div class="grid" id="station-tiles"></div>
+
+        <div id="hourly-section" hidden>
             <h2>Next 24 hours</h2>
             <div class="card"><div class="hours" id="hours"></div></div>
+        </div>
+
+        <div id="sky-section" hidden>
+            <h2 id="sky-title">Tides and moon</h2>
+            <div class="sky">
+                <section class="card" id="tide-card" hidden>
+                    <h3 id="tide-title">Tides</h3>
+                    <p class="value" id="tide-next"></p>
+                    <div class="chart short"><canvas id="tide" aria-label="Predicted tide height"></canvas></div>
+                    <div class="events" id="tide-list"></div>
+                    <p class="label" id="tide-note"></p>
+                </section>
+                <section class="card" id="moon-card" hidden>
+                    <h3>Moon</h3>
+                    <div class="moon">
+                        <svg viewBox="0 0 100 100" id="moon-disc" aria-hidden="true"></svg>
+                        <div id="moon-phase"></div>
+                    </div>
+                    <div class="events" id="moon-times"></div>
+                    <p class="label" id="moon-note"></p>
+                </section>
+            </div>
+        </div>
+
+        <div id="days-section" hidden>
             <h2>7 days</h2>
             <div class="card" id="days"></div>
         </div>
-
-        <h2>From your station</h2>
-        <div class="grid" id="station-tiles"></div>
 
         <h2>Around you</h2>
         <div class="grid" id="around"></div>
@@ -196,8 +234,9 @@
         <p class="note">
             <strong>Station</strong> is measured here. <strong>Estimate</strong>, the forecast, wind,
             UV and air quality are modelled data from <a href="https://open-meteo.com/">Open-Meteo</a>.
-            Alerts and radar come from the <a href="https://www.weather.gov/">National Weather Service</a>
-            and river levels from <a href="https://water.noaa.gov/">NOAA</a>.
+            Alerts and radar come from the <a href="https://www.weather.gov/">National Weather Service</a>.
+            River levels and tide predictions come from <a href="https://www.noaa.gov/">NOAA</a>,
+            and the moon is calculated here.
             <strong>Last year</strong> uses station data where there is any and the estimate otherwise.
             This is a hobby page: in an emergency, follow official sources directly.
         </p>
@@ -281,29 +320,37 @@
         $('status').classList.toggle('live', live);
     }
 
+    // The station's own reading while it is recent, otherwise the forecast
+    function temperatureNow() {
+        const station = latest?.current;
+        const fresh = station?.at && Date.now() - Date.parse(station.at) < 15 * 60 * 1000;
+        if (fresh && known(station.temperature)) return { value: station.temperature, measured: true };
+        const forecast = outlook?.forecast?.conditions.temperature;
+        return { value: forecast ?? latest?.estimate.temperature, measured: false };
+    }
+
     function showHero() {
         if (!latest) return;
         const now = outlook?.forecast?.conditions;
-        const station = latest.current;
-        const fresh = station.at && Date.now() - Date.parse(station.at) < 15 * 60 * 1000;
-        const measured = fresh && known(station.temperature);
-        const temperature = measured ? station.temperature : now?.temperature ?? latest.estimate.temperature;
+        const temperature = temperatureNow();
 
         $('hero').className = `hero ${now ? `${now.kind} ${now.is_day ? 'daytime' : 'nighttime'}` : ''}`;
         $('hero-icon').className = `ti ti-${now ? weatherIcon(now.kind, now.is_day) : 'cloud'}`;
-        $('hero-temp').textContent = known(temperature) ? `${Math.round(temperature)}°` : '—';
+        $('hero-temp').textContent = known(temperature.value) ? `${Math.round(temperature.value)}°` : '—';
 
-        const source = measured
-            ? `Measured by your station${known(now?.temperature) ? ` · forecast ${Math.round(now.temperature)}°` : ''}`
-            : 'Forecast estimate';
+        // "Feels like" is worked out from the forecast temperature, so it would
+        // contradict a reading from the station
+        const feels = now && !temperature.measured ? `Feels like ${show(now.feels_like, 0, '°')} · ` : '';
         const details = now ? `
             <p class="description">${esc(now.description)}</p>
-            <p>Feels like ${show(now.feels_like, 0, '°')} · high ${show(now.high, 0, '°')} · low ${show(now.low, 0, '°')}</p>` : '';
+            <p>${feels}Forecast ${show(now.low, 0, '°')} to ${show(now.high, 0, '°')}</p>` : '';
+        const source = temperature.measured ? 'Temperature from your station' : 'Temperature from the forecast';
         $('hero-summary').innerHTML = `${details}<p class="small">${source}</p>`;
 
         $('hero-ahead').innerHTML = now ? `
-            ${outlook.forecast.callouts.map(c => `<p>${icon(esc(c.icon))} ${esc(c.text)}</p>`).join('')}
-            <p class="small">${icon('sunrise')} ${clockText(now.sunrise)} &nbsp; ${icon('sunset')} ${clockText(now.sunset)}</p>` : '';
+            ${outlook.forecast.callouts.map((c, i) =>
+                `<p class="${i === 0 ? 'headline' : ''}">${icon(esc(c.icon))} ${esc(c.text)}</p>`).join('')}
+            <p class="small">${icon('sunrise')} Sunrise ${clockText(now.sunrise)} · ${icon('sunset')} Sunset ${clockText(now.sunset)}</p>` : '';
     }
 
     function tile(label, value, detail, extra = '') {
@@ -312,7 +359,7 @@
     }
 
     function showStationTiles() {
-        const { current, insights, today, estimate } = latest;
+        const { current, insights, today } = latest;
         const trend = insights.pressure_trend;
         const trendIcon = !trend ? '' : trend.startsWith('rising') ? icon('trending-up')
             : trend.startsWith('falling') ? icon('trending-down') : icon('arrow-narrow-right');
@@ -320,10 +367,10 @@
         const difference = insights.rain_year_difference;
 
         $('station-tiles').innerHTML = [
-            tile('Temperature', show(current.temperature, 1, '°F'),
-                `Today ${show(today.low, 0, '°')} to ${show(today.high, 0, '°')} · estimate ${show(estimate.temperature, 0, '°')}`),
+            tile("Today's range", `${show(today.low, 0, '°')} – ${show(today.high, 0, '°')}`,
+                'Low and high at your station'),
             tile('Humidity', show(current.humidity, 0, '%'),
-                `Dew point ${show(insights.dew_point, 0, '°')} · estimate ${show(estimate.humidity, 0, '%')}`),
+                `Dew point ${show(insights.dew_point, 0, '°')}`),
             tile('Pressure trend',
                 trend ? `${trendIcon} ${capital(trend)}` : show(current.pressure, 2, ' inHg'),
                 trend ? `${show(current.pressure, 2, ' inHg')}, ${change > 0 ? '+' : ''}${show(change, 2)} in 3 hours`
@@ -345,6 +392,7 @@
         showStatus();
         showHero();
         showStationTiles();
+        showHours();
     }
 
     // ---- Outlook ---------------------------------------------------------
@@ -368,8 +416,9 @@
         document.querySelectorAll('.alert').forEach(a => { a.open = open.has(a.dataset.key); });
     }
 
-    function showForecast(forecast) {
-        $('forecast').hidden = !forecast;
+    function showHours() {
+        const forecast = outlook?.forecast;
+        $('hourly-section').hidden = !forecast;
         if (!forecast) return;
 
         const blocks = [];
@@ -378,11 +427,18 @@
             const worst = hours.reduce((a, b) => WEIGHT[b.kind] > WEIGHT[a.kind] ? b : a);
             blocks.push({ first: hours[0], worst, chance: Math.max(...hours.map(h => h.chance ?? 0)) });
         }
+        // "Now" repeats the large temperature so the two never disagree
+        const current = temperatureNow().value;
         $('hours').innerHTML = blocks.map((b, i) => `<div>
             <p class="label">${i === 0 ? 'Now' : hourText(b.first.time)}</p>
             ${icon(weatherIcon(b.worst.kind, b.worst.is_day))}
-            <p><strong>${show(b.first.temperature, 0, '°')}</strong></p>
+            <p><strong>${show(i === 0 ? current ?? b.first.temperature : b.first.temperature, 0, '°')}</strong></p>
             <p class="chance" title="Chance of precipitation">${b.chance}%</p></div>`).join('');
+    }
+
+    function showDays(forecast) {
+        $('days-section').hidden = !forecast;
+        if (!forecast) return;
 
         const days = forecast.daily;
         const coldest = Math.min(...days.map(d => d.low));
@@ -424,7 +480,6 @@
                 data.air.aqi > 100 ? 'warn' : ''));
         }
         if (now) tiles.push(tile(`${icon('sun-high')} UV today`, show(now.uv_max, 0), 'Highest expected'));
-        tiles.push(tile(`${icon('moon')} Moon`, `${data.moon.illumination}%`, esc(data.moon.phase)));
         $('around').innerHTML = tiles.join('');
     }
 
@@ -488,10 +543,171 @@
         ].filter(Boolean).join(' · ');
     }
 
+    // ---- Tides and moon --------------------------------------------------
+
+    // 'Today 9:28 PM', 'Tomorrow 4:30 AM' or 'Mon 4:30 AM'
+    function dayTime(value) {
+        const when = new Date(value);
+        const days = Math.round((new Date(when).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
+        const day = days === 0 ? 'Today' : days === 1 ? 'Tomorrow'
+            : when.toLocaleDateString([], { weekday: 'short' });
+        return `${day} ${when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    }
+
+    // Water rises and falls smoothly, close to a cosine, between high and low
+    function tideHeight(events, time) {
+        const i = events.findIndex(e => e.at > time);
+        if (i < 1) return null;
+        const a = events[i - 1];
+        const b = events[i];
+        const part = (time - a.at) / (b.at - a.at);
+        return a.height + (b.height - a.height) * (1 - Math.cos(Math.PI * part)) / 2;
+    }
+
+    function showTides(tides, alerts) {
+        const events = tides?.events.map(e => ({ ...e, at: Date.parse(e.time) })) ?? [];
+        const now = Date.now();
+        const ahead = events.filter(e => e.at > now);
+        const height = tideHeight(events, now);
+        const usable = ahead.length > 0 && height !== null;
+        $('tide-card').hidden = !usable;
+        if (!usable) return false;
+
+        const next = ahead[0];
+        $('tide-title').textContent = `Tides · ${tides.name}`;
+        $('tide-next').textContent = `${next.type === 'high' ? 'Rising' : 'Falling'} to `
+            + `${next.height.toFixed(1)} ft at ${new Date(next.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+        $('tide-list').innerHTML = ahead.slice(0, 4).map(e => `<div>
+            <p class="label">${icon(e.type === 'high' ? 'arrow-up' : 'arrow-down')} ${capital(e.type)}</p>
+            <p><strong>${e.height.toFixed(1)} ft</strong></p>
+            <p class="label">${esc(dayTime(e.at))}</p></div>`).join('');
+
+        // A flood alert matters most around the high tides inside it
+        const flood = (alerts ?? []).find(a => /coastal flood/i.test(a.event));
+        const within = !flood ? [] : ahead.filter(e => e.type === 'high'
+            && e.at >= Date.parse(flood.starts) - 3 * 3600000
+            && (!flood.ends || e.at <= Date.parse(flood.ends) + 3 * 3600000));
+        const highest = list => list.reduce((a, b) => b.height > a.height ? b : a);
+        const highs = ahead.filter(e => e.type === 'high');
+        const parts = [];
+        // 'tomorrow' reads better than 'Tomorrow' partway through a sentence
+        const inSentence = at => dayTime(at).replace(/^To(day|morrow)/, word => word.toLowerCase());
+        if (within.length) {
+            const peak = highest(within);
+            parts.push(`${flood.event}: high tide of ${peak.height.toFixed(1)} ft predicted ${inSentence(peak.at)}.`);
+        } else if (highs.length) {
+            const peak = highest(highs);
+            parts.push(`Highest this week: ${peak.height.toFixed(1)} ft, ${inSentence(peak.at)}.`);
+        }
+        parts.push('Predictions only: wind and storms can push water higher.');
+        $('tide-note').textContent = parts.join(' ');
+
+        drawTides(events, now, height);
+        return true;
+    }
+
+    function drawTides(events, now, height) {
+        const hour = 3600000;
+        const first = Math.max(events[0].at, now - 4 * hour);
+        const last = Math.min(events[events.length - 1].at, now + 32 * hour);
+        const curve = [];
+        for (let t = first; t < last; t += hour / 4) {
+            const y = tideHeight(events, t);
+            if (y !== null) curve.push({ x: t, y });
+        }
+        // Label the axis at 6 AM, noon, 6 PM and midnight local time
+        const marks = [];
+        const mark = new Date(first);
+        mark.setMinutes(0, 0, 0);
+        for (let t = mark.getTime(); t <= last; t += hour) {
+            if (t >= first && new Date(t).getHours() % 6 === 0) marks.push({ value: t });
+        }
+        const color = css('--station');
+
+        if (charts.tide) charts.tide.destroy();
+        charts.tide = new Chart($('tide'), {
+            type: 'line',
+            data: { datasets: [
+                { label: 'Now', data: [{ x: now, y: height }], pointRadius: 6,
+                  backgroundColor: css('--text'), borderColor: css('--surface'), pointBorderWidth: 2 },
+                { label: 'Tide', data: curve, borderColor: color, borderWidth: 2, pointRadius: 0,
+                  pointHoverRadius: 4, backgroundColor: `${color}33`, fill: 'start' },
+            ] },
+            options: {
+                maintainAspectRatio: false,
+                animation: false,
+                interaction: { mode: 'nearest', axis: 'x', intersect: false },
+                scales: {
+                    x: { type: 'linear', min: first, max: last, grid: { display: false },
+                         afterBuildTicks: axis => { axis.ticks = marks; },
+                         ticks: { color: css('--muted'), maxRotation: 0, autoSkipPadding: 12,
+                                  callback: x => new Date(x).toLocaleTimeString([], { hour: 'numeric' }) } },
+                    y: { ticks: { color: css('--muted'), maxTicksLimit: 5 }, grid: { color: css('--grid') },
+                         title: { display: true, text: 'feet', color: css('--muted') } },
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { callbacks: {
+                        title: items => whenText(items[0].parsed.x),
+                        label: item => `${item.parsed.y.toFixed(1)} ft`,
+                    } },
+                },
+            },
+        });
+    }
+
+    // The lit part: half the rim, closed by the curved edge between light and dark
+    function moonShape(angle) {
+        const curve = Math.cos(angle * Math.PI / 180);
+        const width = (46 * Math.abs(curve)).toFixed(1);
+        const lit = `M 50 4 A 46 46 0 0 1 50 96 A ${width} 46 0 0 ${curve > 0 ? 0 : 1} 50 4 Z`;
+        // Waxing moons are lit on the right, waning on the left (northern hemisphere)
+        const flip = angle > 180 ? ' transform="translate(100 0) scale(-1 1)"' : '';
+        return `<circle cx="50" cy="50" r="46" fill="#4a4a46"/><path d="${lit}" fill="#ece8d2"${flip}/>`;
+    }
+
+    function showMoon(moon, hasTides) {
+        $('moon-card').hidden = !moon;
+        if (!moon) return;
+        $('moon-disc').innerHTML = moonShape(moon.angle);
+        $('moon-phase').innerHTML = `<p class="value">${esc(moon.phase)}</p>
+            <p class="label">${moon.illumination}% lit</p>`;
+
+        const date = value => value
+            ? new Date(value).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) : '—';
+        const item = (label, text) => `<div><p class="label">${label}</p><p><strong>${esc(text)}</strong></p></div>`;
+        const horizon = [
+            { at: moon.rise, html: item('Moonrise', moon.rise ? dayTime(moon.rise) : '—') },
+            { at: moon.set, html: item('Moonset', moon.set ? dayTime(moon.set) : '—') },
+        ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+        const phases = [
+            { at: moon.next_full, html: item('Next full moon', date(moon.next_full)) },
+            { at: moon.next_new, html: item('Next new moon', date(moon.next_new)) },
+        ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+        $('moon-times').innerHTML = [...horizon, ...phases].map(t => t.html).join('');
+
+        // Distance in degrees from new or full, when the tides swing furthest
+        const fromSpring = Math.min(moon.angle % 180, 180 - moon.angle % 180);
+        let note = '';
+        if (hasTides && fromSpring < 30) note = 'Near a new or full moon, so tides swing more than usual.';
+        if (hasTides && fromSpring > 60) note = 'Near a quarter moon, so tides swing less than usual.';
+        $('moon-note').textContent = note;
+    }
+
+    function showSky(data) {
+        // The section must be visible before the chart can measure itself
+        $('sky-section').hidden = !data.tides && !data.moon;
+        const hasTides = showTides(data.tides, data.alerts);
+        showMoon(data.moon, hasTides);
+        $('sky-title').textContent = hasTides ? 'Tides and moon' : 'Moon';
+    }
+
     function showOutlook(data) {
         outlook = data;
         showAlerts(data.alerts);
-        showForecast(data.forecast);
+        showHours();
+        showDays(data.forecast);
+        showSky(data);
         showAround(data);
         showRiver(data.river);
         $('radar-card').hidden = !data.radar;

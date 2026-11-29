@@ -1,6 +1,6 @@
 """
 What's coming and what's around: forecast, official alerts, air quality, river
-level, radar and moon.
+level, radar, tides and moon.
 
 Each source is cached and fails on its own, so one outage only blanks one part
 of the dashboard.
@@ -8,7 +8,6 @@ of the dashboard.
 
 import asyncio
 import logging
-import math
 import os
 import time
 from datetime import datetime, timedelta, timezone
@@ -17,7 +16,9 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from app.services import tide_service
 from app.services.air_quality_client import AirQualityClient
+from app.services.moon_service import moon
 
 logger = logging.getLogger(__name__)
 
@@ -133,8 +134,8 @@ async def fetch_forecast(lat: float, lon: float, tz_name: str) -> dict:
             "hourly": "temperature_2m,precipitation_probability,precipitation,"
             "weather_code,wind_gusts_10m,is_day",
             "daily": "weather_code,temperature_2m_max,temperature_2m_min,"
-            "precipitation_sum,precipitation_probability_max,sunrise,sunset,"
-            "uv_index_max",
+            "precipitation_sum,precipitation_probability_max,wind_gusts_10m_max,"
+            "sunrise,sunset,uv_index_max",
         },
     )
     return {
@@ -150,70 +151,122 @@ def next_hours(forecast: dict, local_now: datetime, count: int = 24) -> list:
 
 
 def clock(stamp: str, local_now: datetime) -> str:
-    """'4 PM', or 'tomorrow 4 AM', for a local forecast time."""
+    """'4 PM', or '4 AM tomorrow', for a local forecast time."""
     when = datetime.fromisoformat(stamp)
     text = f"{when.hour % 12 or 12} {'AM' if when.hour < 12 else 'PM'}"
-    return text if when.date() == local_now.date() else f"tomorrow {text}"
+    return text if when.date() == local_now.date() else f"{text} tomorrow"
 
 
-def callouts(forecast: dict, local_now: datetime) -> list:
-    """Short statements about what's coming in the next 24 hours."""
+def day_name(date: str, local_now: datetime) -> str:
+    """'tomorrow', or the weekday, for a forecast date."""
+    when = datetime.fromisoformat(date).date()
+    if when == local_now.date() + timedelta(days=1):
+        return "tomorrow"
+    return when.strftime("%A")
+
+
+def value(item: dict, key: str, missing=0):
+    return missing if item.get(key) is None else item[key]
+
+
+def next_day_notes(days: list, local_now: datetime) -> list:
+    """(rank, icon, text) for notable weather on the days after today."""
+    notes = []
+    later = [d for d in days if d["time"] > local_now.date().isoformat()]
+
+    # Back to back wet days are one storm, so report them together
+    wet = []
+    for d in later:
+        if value(d, "precipitation_sum") >= 0.5:
+            wet.append(d)
+        elif wet:
+            break
+    if wet:
+        when = day_name(wet[0]["time"], local_now)
+        if len(wet) > 1:
+            joiner = "and" if len(wet) == 2 else "to"
+            when += f" {joiner} {day_name(wet[-1]['time'], local_now)}"
+        total = sum(d["precipitation_sum"] for d in wet)
+        notes.append((3, "cloud-rain", f"Heavy rain {when}: {total:.1f} in expected"))
+
+    windy = next((d for d in later if value(d, "wind_gusts_10m_max") >= 35), None)
+    if windy:
+        notes.append(
+            (
+                6,
+                "wind",
+                f"Windy {day_name(windy['time'], local_now)}, "
+                f"gusts to {windy['wind_gusts_10m_max']:.0f} mph",
+            )
+        )
+
+    snowy = next((d for d in later if condition(d.get("weather_code"))[1] == "snow"), None)
+    if snowy:
+        notes.append((6, "cloud-snow", f"Snow possible {day_name(snowy['time'], local_now)}"))
+
+    # Tomorrow's low is already covered by the next 24 hours
+    cold = next((d for d in later[1:] if value(d, "temperature_2m_min", 999) <= 32), None)
+    if cold:
+        notes.append(
+            (
+                7,
+                "snowflake",
+                f"Freezing {day_name(cold['time'], local_now)}, "
+                f"low {cold['temperature_2m_min']:.0f}°",
+            )
+        )
+    return notes
+
+
+def callouts(forecast: dict, local_now: datetime, limit: int = 3) -> list:
+    """What's coming, most important first. The first one is the headline."""
     hours = next_hours(forecast, local_now)
     if not hours:
         return []
-    notes = []
 
     def first(test):
         return next((h for h in hours if test(h)), None)
 
-    def value(h, key, missing=0):
-        return missing if h.get(key) is None else h[key]
+    notes = next_day_notes(forecast["daily"], local_now)
 
     storm = first(lambda h: h["weather_code"] in (95, 96, 99))
     if storm:
-        notes.append(
-            {"icon": "storm", "text": f"Thunderstorms possible {clock(storm['time'], local_now)}"}
-        )
+        notes.append((0, "storm", f"Thunderstorms possible around {clock(storm['time'], local_now)}"))
 
-    def wet(h):
-        return value(h, "precipitation") >= 0.01 and value(h, "precipitation_probability") >= 50
-
-    raining = (forecast["current"].get("precipitation") or 0) > 0
-    if raining:
+    # One line always says whether it is, or soon will be, raining
+    total = sum(value(h, "precipitation") for h in hours)
+    amount = f", {total:.1f} in over 24 hours" if total >= 0.25 else ""
+    start = first(
+        lambda h: value(h, "precipitation") >= 0.01
+        and value(h, "precipitation_probability") >= 50
+    )
+    if (forecast["current"].get("precipitation") or 0) > 0:
         dry = first(lambda h: value(h, "precipitation_probability", 100) < 30)
         text = (
             f"Rain easing around {clock(dry['time'], local_now)}"
             if dry
             else "Rain continuing for the next 24 hours"
         )
-        notes.append({"icon": "umbrella", "text": text})
+        rain = (2, "umbrella", text + amount)
+    elif start:
+        rain = (2, "umbrella", f"Rain likely from {clock(start['time'], local_now)}{amount}")
     else:
-        start = first(wet)
-        text = (
-            f"Rain likely from {clock(start['time'], local_now)}"
-            if start
-            else "No significant rain in the next 24 hours"
-        )
-        notes.append({"icon": "umbrella", "text": text})
+        rain = (9, "umbrella", "Dry for the next 24 hours")
+    notes.append(rain)
 
     heavy = first(lambda h: value(h, "precipitation") >= 0.15)
     if heavy:
-        notes.append(
-            {"icon": "cloud-rain", "text": f"Heavy rain around {clock(heavy['time'], local_now)}"}
-        )
-
-    total = sum(value(h, "precipitation") for h in hours)
-    if total >= 0.5:
-        notes.append({"icon": "droplet", "text": f"{total:.1f} in of precipitation in 24 hours"})
+        notes.append((1, "cloud-rain", f"Heavy rain around {clock(heavy['time'], local_now)}"))
 
     gusty = max(hours, key=lambda h: value(h, "wind_gusts_10m"))
     if value(gusty, "wind_gusts_10m") >= 30:
         notes.append(
-            {
-                "icon": "wind",
-                "text": f"Gusts to {gusty['wind_gusts_10m']:.0f} mph "
+            (
+                4,
+                "wind",
+                f"Gusts to {gusty['wind_gusts_10m']:.0f} mph "
                 f"around {clock(gusty['time'], local_now)}",
-            }
+            )
         )
 
     coldest = min(hours, key=lambda h: value(h, "temperature_2m", 999))
@@ -221,12 +274,14 @@ def callouts(forecast: dict, local_now: datetime) -> list:
     if low <= 36:
         word = "Freezing" if low <= 32 else "Frost possible"
         notes.append(
-            {
-                "icon": "snowflake",
-                "text": f"{word}, {low:.0f}° around {clock(coldest['time'], local_now)}",
-            }
+            (5, "snowflake", f"{word}, {low:.0f}° around {clock(coldest['time'], local_now)}")
         )
-    return notes
+
+    ordered = sorted(notes, key=lambda n: n[0])
+    chosen = ordered[:limit]
+    if rain not in chosen:
+        chosen[-1] = rain
+    return [{"icon": icon, "text": text} for _, icon, text in chosen]
 
 
 def shape_forecast(forecast: dict, local_now: datetime) -> dict:
@@ -385,7 +440,43 @@ def shape_river(river: dict, now: datetime) -> Optional[dict]:
     }
 
 
-# ---- Air and moon ---------------------------------------------------------
+# ---- Tides ----------------------------------------------------------------
+
+
+async def fetch_tide_station(lat: float, lon: float, wanted: str = None) -> dict:
+    data = await get_json(tide_service.STATIONS_URL)
+    # An empty result means there is no station nearby, which is worth caching
+    return tide_service.pick_station(data["stations"], lat, lon, wanted) or {}
+
+
+async def tides_for(lat: float, lon: float) -> Optional[dict]:
+    """Predictions for the nearest station, or the one named by TIDE_STATION."""
+    wanted = os.environ.get("TIDE_STATION")
+    if wanted is not None:
+        wanted = wanted.strip()
+        if not wanted.isalnum():
+            return None
+
+    here = (round(lat, 4), round(lon, 4))
+    station = await cached(
+        ("tide station", here, wanted), 7 * 86400, 30 * 86400,
+        lambda: fetch_tide_station(lat, lon, wanted),
+    )
+    if not station:
+        return None
+
+    async def fetch():
+        params = tide_service.prediction_params(station["id"], datetime.now(timezone.utc))
+        data = await get_json(tide_service.DATA_URL, params)
+        if "predictions" not in data:
+            raise ValueError("No tide predictions")
+        return data
+
+    data = await cached(("tides", station["id"]), 3 * 3600, 36 * 3600, fetch)
+    return {"name": station["name"], "data": data} if data else None
+
+
+# ---- Air ------------------------------------------------------------------
 
 
 async def fetch_air(lat: float, lon: float, tz_name: str) -> dict:
@@ -400,27 +491,6 @@ async def fetch_air(lat: float, lon: float, tz_name: str) -> dict:
     }
 
 
-def moon(now: datetime) -> dict:
-    """Approximate phase from the average length of a lunar month."""
-    month = 29.530588853
-    known_new_moon = datetime(2000, 1, 6, 18, 14, tzinfo=timezone.utc)
-    age = ((now - known_new_moon).total_seconds() / 86400) % month
-    names = [
-        "New moon",
-        "Waxing crescent",
-        "First quarter",
-        "Waxing gibbous",
-        "Full moon",
-        "Waning gibbous",
-        "Last quarter",
-        "Waning crescent",
-    ]
-    return {
-        "phase": names[int(age / month * 8 + 0.5) % 8],
-        "illumination": round((1 - math.cos(2 * math.pi * age / month)) / 2 * 100),
-    }
-
-
 # ---- Everything together --------------------------------------------------
 
 
@@ -432,7 +502,7 @@ async def build_outlook(lat: float, lon: float, zone: ZoneInfo) -> dict:
         return None
 
     # (name, seconds to reuse, seconds an old copy stays good enough, fetch)
-    forecast, alerts, air, radar, river = await asyncio.gather(
+    forecast, alerts, air, radar, river, tides = await asyncio.gather(
         cached(("forecast", here), 900, 3 * 3600, lambda: fetch_forecast(lat, lon, zone.key)),
         cached(("alerts", here), 180, 900, lambda: fetch_alerts(lat, lon)),
         cached(("air", here), 1800, 6 * 3600, lambda: fetch_air(lat, lon, zone.key)),
@@ -440,6 +510,7 @@ async def build_outlook(lat: float, lon: float, zone: ZoneInfo) -> dict:
         cached(("river", gauge), 900, 6 * 3600, lambda: fetch_river(gauge))
         if gauge.isalnum()
         else nothing(),
+        tides_for(lat, lon),
     )
 
     now = datetime.now(timezone.utc)
@@ -460,7 +531,12 @@ async def build_outlook(lat: float, lon: float, zone: ZoneInfo) -> dict:
         # None means alerts could not be checked, which differs from no alerts
         "alerts": None if alerts is None else safely("alert", lambda: shape_alerts(alerts, now)),
         "air": air,
-        "moon": moon(now),
+        "moon": safely("moon", lambda: moon(now, lat, lon)),
         "radar": RADAR_URL.format(radar) if radar else None,
         "river": safely("river", lambda: shape_river(river, now)) if river else None,
+        "tides": safely(
+            "tide", lambda: tide_service.shape_tides(tides["name"], tides["data"], now)
+        )
+        if tides
+        else None,
     }
