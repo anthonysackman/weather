@@ -69,6 +69,13 @@
             border-radius: 50%; background: var(--muted);
         }
         .status.live::before { background: var(--last-year); }
+        .status.stale { color: var(--warn-text); background: var(--warn-bg);
+                        border-radius: 6px; padding: 2px 8px; font-weight: 600; }
+        .status.stale::before { background: var(--estimate); }
+        .stale-note { background: var(--warn-bg); color: var(--warn-text); border-radius: 10px;
+                      padding: 10px 14px; margin: 0 0 10px; font-size: 14px; }
+        .grid.stale .card:not(.kept) { border: 1px dashed var(--muted); }
+        .grid.stale .card:not(.kept) .value { color: var(--muted); }
 
         .alert { border-radius: 10px; padding: 10px 14px; margin-bottom: 8px;
                  background: var(--warn-bg); color: var(--warn-text); }
@@ -181,6 +188,7 @@
         </section>
 
         <h2>From your station</h2>
+        <p class="stale-note" id="stale-note" role="status" hidden></p>
         <div class="grid" id="station-tiles"></div>
 
         <div id="hourly-section" hidden>
@@ -281,6 +289,8 @@
     const WEIGHT = { clear: 0, partly: 1, cloudy: 2, fog: 3, drizzle: 4, rain: 5, snow: 6, storm: 7 };
     // The station uploads every 15 seconds, so a minute of silence means trouble
     const QUIET_MS = 60 * 1000;
+    // Readings older than this are marked as out of date (matches the server)
+    const STALE_MS = 15 * 60 * 1000;
     // Forecasts and alerts are refreshed even if the station goes quiet
     const OUTLOOK_MS = 5 * 60 * 1000;
 
@@ -289,6 +299,7 @@
     let outlook = null;      // forecast and surroundings
     let connected = false;   // whether the live stream is open
     let heardAt = 0;         // when the station was last heard from
+    let shownStale = false;  // whether the page is showing readings as old
     let outlookAt = 0;
     let range = '24h';
     try { range = localStorage.getItem('station-range') || range; } catch (e) { /* storage blocked */ }
@@ -328,25 +339,58 @@
 
     // ---- Status, hero and station tiles ---------------------------------
 
+    const isStale = () => {
+        const at = latest?.current.at;
+        return !at || Date.now() - Date.parse(at) >= STALE_MS;
+    };
+
+    // '5:13 PM', with the day added once it is no longer today
+    function readingTime() {
+        const when = new Date(latest.current.at);
+        const time = when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        if (when.toDateString() === new Date().toDateString()) return time;
+        return `${when.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${time}`;
+    }
+
+    function age() {
+        const minutes = Math.floor((Date.now() - Date.parse(latest.current.at)) / 60000);
+        if (minutes < 60) return `${minutes} min`;
+        const hours = Math.floor(minutes / 60);
+        if (hours < 48) return `${hours} h ${minutes % 60} min`;
+        return `${Math.floor(hours / 24)} days`;
+    }
+
     function showStatus() {
         if (!latest) return;
-        const { current } = latest;
-        const when = current.at ? new Date(current.at).toLocaleTimeString() : null;
-        const live = connected && Date.now() - heardAt < QUIET_MS;
+        const { at } = latest.current;
+        const stale = isStale();
+        const live = connected && !stale && Date.now() - heardAt < QUIET_MS;
         let status;
-        if (!connected) status = 'Reconnecting…';
-        else if (live) status = 'Live';
-        else status = 'Waiting for the station';
-        status += when ? ` · sensor updated ${when}` : ' · no sensor readings yet';
+        if (!at) status = 'No sensor readings yet';
+        else if (stale) status = `Station offline · last reading ${readingTime()}`;
+        else {
+            const state = !connected ? 'Reconnecting…' : live ? 'Live' : 'Waiting for the station';
+            status = `${state} · sensor updated ${new Date(at).toLocaleTimeString()}`;
+        }
+        if (stale && !connected) status += ' · reconnecting…';
         $('status').textContent = status;
         $('status').classList.toggle('live', live);
+        $('status').classList.toggle('stale', stale);
+
+        $('stale-note').hidden = !stale;
+        $('station-tiles').classList.toggle('stale', stale);
+        if (stale) {
+            $('stale-note').textContent = at
+                ? `Out of date: nothing has arrived from your station for ${age()}. `
+                  + `These readings are from ${readingTime()}. Check its power and Wi-Fi.`
+                : 'Your station has not sent any readings yet.';
+        }
     }
 
     // The station's own reading while it is recent, otherwise the forecast
     function temperatureNow() {
         const station = latest?.current;
-        const fresh = station?.at && Date.now() - Date.parse(station.at) < 15 * 60 * 1000;
-        if (fresh && known(station.temperature)) return { value: station.temperature, measured: true };
+        if (!isStale() && known(station.temperature)) return { value: station.temperature, measured: true };
         const forecast = outlook?.forecast?.conditions.temperature;
         return { value: forecast ?? latest?.estimate.temperature, measured: false };
     }
@@ -366,7 +410,8 @@
         const details = now ? `
             <p class="description">${esc(now.description)}</p>
             <p>${feels}Forecast ${show(now.low, 0, '°')} to ${show(now.high, 0, '°')}</p>` : '';
-        const source = temperature.measured ? 'Temperature from your station' : 'Temperature from the forecast';
+        let source = temperature.measured ? 'Temperature from your station' : 'Temperature from the forecast';
+        if (!temperature.measured && latest.current.at && isStale()) source += ' · your station is offline';
         $('hero-summary').innerHTML = `${details}<p class="small">${source}</p>`;
 
         $('hero-ahead').innerHTML = now ? `
@@ -375,8 +420,8 @@
             <p class="small">${icon('sunrise')} Sunrise ${clockText(now.sunrise)} · ${icon('sunset')} Sunset ${clockText(now.sunset)}</p>` : '';
     }
 
-    function tile(label, value, detail, extra = '') {
-        return `<div class="card"><p class="label">${label}</p>
+    function tile(label, value, detail, extra = '', card = '') {
+        return `<div class="card ${card}"><p class="label">${label}</p>
             <p class="value ${extra}">${value}</p><p class="label">${detail}</p></div>`;
     }
 
@@ -388,23 +433,39 @@
         const change = insights.pressure_change_3h;
         const difference = insights.rain_year_difference;
 
+        // Old readings say when they were taken instead of posing as current
+        const stale = isStale();
+        shownStale = stale;
+        const at = stale && current.at ? readingTime() : null;
+        const old = (label, otherwise) => stale ? (at ? `${label} ${at}` : 'No reading yet') : otherwise;
+        // Today's figures stop where the readings did, if any arrived today
+        const sinceToday = at && new Date(current.at).toDateString() === new Date().toDateString();
+        const upTo = otherwise => !stale ? otherwise
+            : sinceToday ? `Only up to ${at}` : 'Nothing received today';
+
+        // No readings today means no figure for today, not a dry or empty one
+        const missed = stale && !sinceToday;
+
         $('station-tiles').innerHTML = [
-            tile("Today's range", `${show(today.low, 0, '°')} – ${show(today.high, 0, '°')}`,
-                'Low and high at your station'),
+            tile("Today's range", missed ? '—' : `${show(today.low, 0, '°')} – ${show(today.high, 0, '°')}`,
+                upTo('Low and high at your station')),
             tile('Humidity', show(current.humidity, 0, '%'),
-                `Dew point ${show(insights.dew_point, 0, '°')}`),
-            tile('Pressure trend',
-                trend ? `${trendIcon} ${capital(trend)}` : show(current.pressure, 2, ' inHg'),
-                trend ? `${show(current.pressure, 2, ' inHg')}, ${change > 0 ? '+' : ''}${show(change, 2)} in 3 hours`
-                      : 'Trend appears after 3 hours of readings',
-                trend === 'falling fast' ? 'warn' : ''),
-            tile('Rain today', show(today.rain, 2, ' in'),
-                `${show(insights.rain_last_hour, 2, ' in')} in the last hour`),
+                old('Last reading', `Dew point ${show(insights.dew_point, 0, '°')}`)),
+            tile(trend && !stale ? 'Pressure trend' : 'Pressure',
+                trend && !stale ? `${trendIcon} ${capital(trend)}` : show(current.pressure, 2, ' inHg'),
+                old('Last reading', trend
+                    ? `${show(current.pressure, 2, ' inHg')}, ${change > 0 ? '+' : ''}${show(change, 2)} in 3 hours`
+                    : 'Trend appears after 3 hours of readings'),
+                trend === 'falling fast' && !stale ? 'warn' : ''),
+            tile('Rain today', missed ? '—' : show(today.rain, 2, ' in'),
+                upTo(`${show(insights.rain_last_hour, 2, ' in')} in the last hour`)),
+            // The yearly total fills gaps from other data, so it stays current
             tile('Rain this year', show(insights.rain_year, 1, ' in'),
                 known(difference)
                     ? `${Math.abs(difference).toFixed(1)} in ${difference >= 0 ? 'wetter' : 'drier'} than this date last year`
-                    : 'No comparison yet'),
+                    : 'No comparison yet', '', 'kept'),
         ].join('');
+        showStatus();
     }
 
     function showCurrent(data) {
@@ -993,6 +1054,12 @@
     }
 
     function tick() {
+        // A station can go quiet with no message to say so
+        if (latest && isStale() !== shownStale) {
+            showHero();
+            showStationTiles();
+            showHours();
+        }
         showStatus();
         showSun(); // keeps the countdown current
         if (Date.now() - outlookAt >= OUTLOOK_MS) loadOutlook();

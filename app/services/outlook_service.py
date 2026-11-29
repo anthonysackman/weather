@@ -170,10 +170,14 @@ def value(item: dict, key: str, missing=0):
     return missing if item.get(key) is None else item[key]
 
 
-def next_day_notes(days: list, local_now: datetime) -> list:
-    """(rank, icon, text) for notable weather on the days after today."""
+def next_day_notes(days: list, local_now: datetime, said: set) -> list:
+    """
+    (rank, icon, text) for notable weather on the days after today. `said` holds
+    the icons already used by the next 24 hours, which cover most of tomorrow.
+    """
     notes = []
     later = [d for d in days if d["time"] > local_now.date().isoformat()]
+    tomorrow = (local_now.date() + timedelta(days=1)).isoformat()
 
     # Back to back wet days are one storm, so report them together
     wet = []
@@ -182,7 +186,8 @@ def next_day_notes(days: list, local_now: datetime) -> list:
             wet.append(d)
         elif wet:
             break
-    if wet:
+    repeated = len(wet) == 1 and wet[0]["time"] == tomorrow and "cloud-rain" in said
+    if wet and not repeated:
         when = day_name(wet[0]["time"], local_now)
         if len(wet) > 1:
             joiner = "and" if len(wet) == 2 else "to"
@@ -190,7 +195,15 @@ def next_day_notes(days: list, local_now: datetime) -> list:
         total = sum(d["precipitation_sum"] for d in wet)
         notes.append((3, "cloud-rain", f"Heavy rain {when}: {total:.1f} in expected"))
 
-    windy = next((d for d in later if value(d, "wind_gusts_10m_max") >= 35), None)
+    windy = next(
+        (
+            d
+            for d in later
+            if value(d, "wind_gusts_10m_max") >= 35
+            and not (d["time"] == tomorrow and "wind" in said)
+        ),
+        None,
+    )
     if windy:
         notes.append(
             (
@@ -228,7 +241,7 @@ def callouts(forecast: dict, local_now: datetime, limit: int = 3) -> list:
     def first(test):
         return next((h for h in hours if test(h)), None)
 
-    notes = next_day_notes(forecast["daily"], local_now)
+    notes = []
 
     storm = first(lambda h: h["weather_code"] in (95, 96, 99))
     if storm:
@@ -277,6 +290,9 @@ def callouts(forecast: dict, local_now: datetime, limit: int = 3) -> list:
         notes.append(
             (5, "snowflake", f"{word}, {low:.0f}° around {clock(coldest['time'], local_now)}")
         )
+
+    said = {icon for _, icon, _ in notes}
+    notes += next_day_notes(forecast["daily"], local_now, said)
 
     ordered = sorted(notes, key=lambda n: n[0])
     chosen = ordered[:limit]
