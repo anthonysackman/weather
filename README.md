@@ -213,13 +213,13 @@ The station uploads every 15 seconds; history keeps one row per five minutes,
 plus every change in the rain count.
 
 `GET /api/station/outlook` adds the 7 day forecast (Open-Meteo), official alerts
-and radar (US National Weather Service), air quality, tides, the moon and a river
+and radar (US National Weather Service), air quality, tides, the sun and moon and a river
 level from NOAA. The river gauge defaults to `MVEW1` (Skagit River near Mount
 Vernon, WA); set the `RIVER_GAUGE` environment variable to change it, or set it
 empty to hide the river. Tides come from the closest NOAA tide station within
 60 km; set `TIDE_STATION` to a station ID to choose another, or set it empty to
-hide tides. The station name is shown publicly and hints at where you are. Moon
-phase, rise and set are calculated on the server. Alerts, radar and tides only
+hide tides. The station name is shown publicly and hints at where you are. The
+sun times, moon phase, rise and set are calculated on the server. Alerts, radar and tides only
 cover the United States.
 
 Public account registration is disabled. Create users with `create_admin.py`.

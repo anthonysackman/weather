@@ -1,6 +1,6 @@
 """
 What's coming and what's around: forecast, official alerts, air quality, river
-level, radar, tides and moon.
+level, radar, tides, sun and moon.
 
 Each source is cached and fails on its own, so one outage only blanks one part
 of the dashboard.
@@ -19,6 +19,7 @@ import httpx
 from app.services import tide_service
 from app.services.air_quality_client import AirQualityClient
 from app.services.moon_service import moon
+from app.services.sun_service import sun
 
 logger = logging.getLogger(__name__)
 
@@ -531,6 +532,7 @@ async def build_outlook(lat: float, lon: float, zone: ZoneInfo) -> dict:
         # None means alerts could not be checked, which differs from no alerts
         "alerts": None if alerts is None else safely("alert", lambda: shape_alerts(alerts, now)),
         "air": air,
+        "sun": safely("sun", lambda: sun(now, lat, lon, zone)),
         "moon": safely("moon", lambda: moon(now, lat, lon)),
         "radar": RADAR_URL.format(radar) if radar else None,
         "river": safely("river", lambda: shape_river(river, now)) if river else None,

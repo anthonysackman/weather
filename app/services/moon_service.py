@@ -33,6 +33,11 @@ def days_since_epoch(when: datetime) -> float:
     return (when - EPOCH).total_seconds() / 86400
 
 
+def sidereal_angle(d: float) -> float:
+    """How far the Earth has turned against the stars at Greenwich, in degrees."""
+    return (280.46061837 + 360.98564736629 * d) % 360
+
+
 def sun_longitude(d: float) -> float:
     anomaly = 357.529 + 0.98560028 * d
     mean = 280.459 + 0.98564736 * d
@@ -82,7 +87,7 @@ def altitude(when: datetime, lat: float, lon: float) -> float:
         math.sin(latitude) * math.cos(OBLIQUITY)
         + math.cos(latitude) * math.sin(OBLIQUITY) * math.sin(longitude)
     )
-    hour_angle = math.radians(280.16 + 360.9856235 * d + lon) - right_ascension
+    hour_angle = math.radians(sidereal_angle(d) + lon) - right_ascension
     phi = math.radians(lat)
     return math.degrees(
         math.asin(

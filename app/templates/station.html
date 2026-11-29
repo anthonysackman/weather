@@ -20,6 +20,7 @@
             --grid: #e4e3df;
             --station: #2a78d6;
             --estimate: #eb6834;
+            --sunlight: #eda100;
             --last-year: #1baf7a;
             --danger-bg: #fcebeb;
             --danger-text: #791f1f;
@@ -36,6 +37,7 @@
                 --grid: #33332f;
                 --station: #3987e5;
                 --estimate: #d95926;
+                --sunlight: #f5b82e;
                 --last-year: #199e70;
                 --danger-bg: #501313;
                 --danger-text: #f7c1c1;
@@ -121,6 +123,12 @@
         .right { text-align: right; }
 
         .sky { display: flex; flex-wrap: wrap; gap: 12px; }
+        #sun-card { flex: 1 1 100%; }
+        .sun { display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center; }
+        .sun > div { flex: 1 1 340px; min-width: 0; }
+        .sun svg { display: block; width: 100%; height: auto; }
+        #sun-times { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 12px; }
+        @media (max-width: 560px) { #sun-times { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
         #tide-card { flex: 2 1 460px; }
         #moon-card { flex: 1 1 280px; }
         .chart.short { height: 150px; }
@@ -181,8 +189,22 @@
         </div>
 
         <div id="sky-section" hidden>
-            <h2 id="sky-title">Tides and moon</h2>
+            <h2 id="sky-title">Sun, tides and moon</h2>
             <div class="sky">
+                <section class="card" id="sun-card" hidden>
+                    <h3>Sun</h3>
+                    <div class="sun">
+                        <div>
+                            <p class="value" id="sun-next"></p>
+                            <p class="label" id="sun-length"></p>
+                            <svg viewBox="0 0 400 130" id="sun-arc" aria-hidden="true"></svg>
+                        </div>
+                        <div>
+                            <div class="events" id="sun-times"></div>
+                            <p class="label" id="sun-note"></p>
+                        </div>
+                    </div>
+                </section>
                 <section class="card" id="tide-card" hidden>
                     <h3 id="tide-title">Tides</h3>
                     <p class="value" id="tide-next"></p>
@@ -236,7 +258,7 @@
             UV and air quality are modelled data from <a href="https://open-meteo.com/">Open-Meteo</a>.
             Alerts and radar come from the <a href="https://www.weather.gov/">National Weather Service</a>.
             River levels and tide predictions come from <a href="https://www.noaa.gov/">NOAA</a>,
-            and the moon is calculated here.
+            and the sun and moon are calculated here.
             <strong>Last year</strong> uses station data where there is any and the estimate otherwise.
             This is a hobby page: in an emergency, follow official sources directly.
         </p>
@@ -479,7 +501,6 @@
                 `${esc(data.air.category)} · PM2.5 ${show(data.air.pm2_5, 1)}`,
                 data.air.aqi > 100 ? 'warn' : ''));
         }
-        if (now) tiles.push(tile(`${icon('sun-high')} UV today`, show(now.uv_max, 0), 'Highest expected'));
         $('around').innerHTML = tiles.join('');
     }
 
@@ -694,12 +715,84 @@
         $('moon-note').textContent = note;
     }
 
+    const timeText = value => value
+        ? new Date(value).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '—';
+    // 5400 seconds reads as '1 h 30 min'
+    const span = seconds => {
+        const minutes = Math.round(seconds / 60);
+        const hours = Math.floor(minutes / 60);
+        return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
+    };
+
+    // A picture of the day: how far the sun has travelled from rise to set
+    function sunArc(part) {
+        // At night the arc stays dashed
+        const up = part !== null && part >= 0 && part <= 1;
+        // Half an ellipse from (20, 110) over the top to (380, 110)
+        const point = p => [200 - 180 * Math.cos(Math.PI * p), 110 - 95 * Math.sin(Math.PI * p)];
+        const [x, y] = point(up ? part : 0);
+        const travelled = up
+            ? `<path d="M 20 110 A 180 95 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}" fill="none" stroke="var(--sunlight)" stroke-width="4" stroke-linecap="round"/>` : '';
+        const marker = up
+            ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="11" fill="var(--sunlight)" stroke="var(--surface)" stroke-width="3"/>` : '';
+        return `<line x1="4" y1="110" x2="396" y2="110" stroke="var(--grid)" stroke-width="2"/>
+            <path d="M 20 110 A 180 95 0 0 1 380 110" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="3 6"/>
+            ${travelled}${marker}`;
+    }
+
+    function showSun() {
+        const sun = outlook?.sun;
+        $('sun-card').hidden = !sun;
+        if (!sun) return;
+        const now = Date.now();
+        const rise = sun.sunrise ? Date.parse(sun.sunrise) : null;
+        const sets = sun.sunset ? Date.parse(sun.sunset) : null;
+
+        let next = sun.day_length ? 'The sun stays up today' : 'The sun stays down today';
+        if (rise && now < rise) next = `Sunrise in ${span((rise - now) / 1000)}`;
+        else if (sets && now < sets) next = `Sunset in ${span((sets - now) / 1000)}`;
+        else if (sets) {
+            next = sun.tomorrow_sunrise
+                ? `Sunrise tomorrow at ${timeText(sun.tomorrow_sunrise)}` : 'The sun has set';
+        }
+        $('sun-next').textContent = next;
+
+        let length = known(sun.day_length) ? `${span(sun.day_length)} of daylight` : '';
+        if (length && known(sun.change) && Math.abs(sun.change) >= 30) {
+            length += `, ${span(Math.abs(sun.change))} ${sun.change > 0 ? 'more' : 'less'} than yesterday`;
+        }
+        $('sun-length').textContent = length;
+        $('sun-arc').innerHTML = sunArc(rise && sets && sets > rise ? (now - rise) / (sets - rise) : null);
+
+        const uv = outlook.forecast?.conditions.uv_max;
+        const item = (label, text) => `<div><p class="label">${label}</p><p><strong>${esc(text)}</strong></p></div>`;
+        $('sun-times').innerHTML = [
+            item('First light', timeText(sun.dawn)),
+            item('Sunrise', timeText(sun.sunrise)),
+            item('Solar noon', timeText(sun.noon)),
+            item('Sunset', timeText(sun.sunset)),
+            item('Last light', timeText(sun.dusk)),
+            item('Golden hour from', timeText(sun.golden_evening_start)),
+            item('Peak height', known(sun.noon_altitude) ? `${Math.round(sun.noon_altitude)}° above horizon` : '—'),
+            item('Peak UV today', show(uv, 0)),
+        ].join('');
+
+        const solstice = sun.solstice;
+        let note = '';
+        if (solstice && sun.change) {
+            const date = new Date(solstice.time).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+            note = `Days get ${sun.change > 0 ? 'longer' : 'shorter'} until the ${solstice.season} solstice, ${date}.`;
+        }
+        $('sun-note').textContent = note;
+    }
+
     function showSky(data) {
         // The section must be visible before the chart can measure itself
-        $('sky-section').hidden = !data.tides && !data.moon;
+        $('sky-section').hidden = !data.sun && !data.tides && !data.moon;
+        showSun();
         const hasTides = showTides(data.tides, data.alerts);
         showMoon(data.moon, hasTides);
-        $('sky-title').textContent = hasTides ? 'Tides and moon' : 'Moon';
+        $('sky-title').textContent = hasTides ? 'Sun, tides and moon' : 'Sun and moon';
     }
 
     function showOutlook(data) {
@@ -901,6 +994,7 @@
 
     function tick() {
         showStatus();
+        showSun(); // keeps the countdown current
         if (Date.now() - outlookAt >= OUTLOOK_MS) loadOutlook();
     }
 
