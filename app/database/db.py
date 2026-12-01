@@ -279,6 +279,18 @@ class Database:
             ) as cursor:
                 return [dict(row) for row in await cursor.fetchall()]
 
+    async def get_sensor_since(self, device_id: str, since: str) -> List[dict]:
+        """Individual sensor readings received after `since`, oldest first."""
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT received_at, temperature_c, humidity, pressure_hpa "
+                "FROM sensor_readings WHERE device_id = ? AND received_at >= ? "
+                "ORDER BY received_at",
+                (device_id, since),
+            ) as cursor:
+                return [dict(row) for row in await cursor.fetchall()]
+
     # Device operations
     async def create_device(self, device: Device) -> Optional[Device]:
         """Create a new device."""

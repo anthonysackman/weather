@@ -28,6 +28,8 @@ INHG_PER_HPA = 0.0295300
 METRICS = ("temperature", "humidity", "pressure")
 # range name: (number of points, hourly or daily)
 RANGES = {"24h": (24, True), "7d": (168, True), "30d": (30, False), "1y": (365, False)}
+# Short ranges use the individual readings: name: (minutes shown, minutes per point)
+SHORT_RANGES = {"1h": (60, 5), "3h": (180, 5), "6h": (360, 10), "12h": (720, 15)}
 # Enough history to put a year of data beside the year before it
 HISTORY_DAYS = 365 * 2 + 3
 
@@ -276,6 +278,67 @@ class StationReport:
         return {
             "range": name,
             "resolution": "hour" if hourly else "day",
+            "history_available": self.history_available,
+            "points": points,
+        }
+
+    def recent(self, name: str, sensor_rows: List[dict], rain_rows: List[tuple]) -> dict:
+        """
+        A short range from individual readings. Each point is one time bucket;
+        a bucket with no reading stays empty so outages show as gaps.
+        """
+        minutes, step = SHORT_RANGES[name]
+        step_seconds = step * 60
+        end = int(self.now.timestamp()) // step_seconds * step_seconds
+        count = minutes // step
+        start = end - (count - 1) * step_seconds
+
+        def bucket(when: datetime) -> Optional[int]:
+            index = (int(when.timestamp()) - start) // step_seconds
+            return index if 0 <= index < count else None
+
+        sums = [{m: [] for m in METRICS} for _ in range(count)]
+        for row in sensor_rows:
+            index = bucket(parse_utc(row["received_at"]))
+            if index is None:
+                continue
+            sums[index]["temperature"].append(fahrenheit(row["temperature_c"]))
+            sums[index]["humidity"].append(row["humidity"])
+            sums[index]["pressure"].append(inches_of_mercury(row["pressure_hpa"]))
+
+        rain = [0.0] * count
+        seen = [False] * count
+        previous = None
+        for received_at, new_tips, mm_per_tip in rain_rows:
+            when = parse_utc(received_at)
+            index = bucket(when)
+            # Tips that arrive after a long gap can't be placed in time
+            if index is not None and previous and when - previous <= ONLINE_WINDOW:
+                rain[index] += new_tips * mm_per_tip / MM_PER_INCH
+            if index is not None:
+                seen[index] = True
+            previous = when
+
+        points = []
+        for i in range(count):
+            when = datetime.fromtimestamp(start + i * step_seconds, timezone.utc)
+            point = {"time": when.isoformat()}
+            for metric in METRICS:
+                point[metric] = {
+                    "station": rounded(mean(sums[i][metric])),
+                    "estimate": None,
+                    "last_year": None,
+                }
+            point["rain"] = {
+                "station": rounded(rain[i], 3) if seen[i] else None,
+                "estimate": None,
+                "last_year": None,
+            }
+            points.append(point)
+        return {
+            "range": name,
+            "resolution": "minutes",
+            "step_minutes": step,
             "history_available": self.history_available,
             "points": points,
         }
