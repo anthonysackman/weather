@@ -57,3 +57,7 @@ htmlcov/
 # Project specific
 weather_display.db
 data/
+
+# Station page build
+frontend/node_modules/
+app/static/station/

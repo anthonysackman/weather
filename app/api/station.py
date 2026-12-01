@@ -153,9 +153,13 @@ async def station_stream(request: Request):
 
 @station_bp.get("/station")
 async def station_page(request: Request):
-    """Serve the public dashboard."""
-    template_path = os.path.join(
-        os.path.dirname(os.path.dirname(__file__)), "templates", "station.html"
+    """Serve the public dashboard: the built app, or the old page if not built."""
+    app_dir = os.path.dirname(os.path.dirname(__file__))
+    built = os.path.join(app_dir, "static", "station", "index.html")
+    template_path = (
+        built
+        if os.path.exists(built)
+        else os.path.join(app_dir, "templates", "station.html")
     )
     with open(template_path, "r", encoding="utf-8") as f:
         return html(f.read())

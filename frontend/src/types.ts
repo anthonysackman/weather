@@ -1,0 +1,66 @@
+export type Kind = 'clear' | 'partly' | 'cloudy' | 'fog' | 'drizzle' | 'rain' | 'snow' | 'storm';
+export type Metric = 'temperature' | 'humidity' | 'pressure' | 'rain';
+
+export interface Current {
+  success: boolean;
+  configured: boolean;
+  gauge_online: boolean;
+  history_available: boolean;
+  current: { temperature: number | null; humidity: number | null; pressure: number | null; at: string | null; online?: boolean };
+  estimate: { temperature: number | null; humidity: number | null; pressure: number | null };
+  today: { high: number | null; low: number | null; rain: number | null };
+  insights: {
+    pressure_change_3h: number | null;
+    pressure_trend: string | null;
+    dew_point: number | null;
+    rain_last_hour: number | null;
+    rain_year: number | null;
+    rain_year_difference: number | null;
+  };
+}
+
+export interface Conditions {
+  kind: Kind; is_day: boolean; description: string;
+  temperature: number | null; feels_like: number | null; low: number | null; high: number | null;
+  sunrise: string; sunset: string;
+  wind_speed: number | null; wind_gusts: number | null; wind_degrees: number | null; wind_from: string | null;
+  uv_max: number | null;
+}
+export interface Hour { time: string; kind: Kind; is_day: boolean; temperature: number; chance: number | null }
+export interface Day { date: string; kind: Kind; description: string; low: number; high: number; precipitation: number | null }
+export interface Alert {
+  event: string; severity: string; headline?: string; starts?: string; ends?: string;
+  description: string; instruction?: string;
+}
+export interface River {
+  name?: string; stage: number; trend: string; level: string; stages: { minor?: number | null };
+  observed: [string, number][]; forecast: [string, number][]; forecast_peak?: { stage: number; time: string } | null;
+}
+export interface TideEvent { time: string; type: 'high' | 'low'; height: number }
+export interface Outlook {
+  success: boolean; configured: boolean;
+  forecast?: { conditions: Conditions; callouts: { icon: string; text: string }[]; hourly: Hour[]; daily: Day[] };
+  alerts?: Alert[] | null;
+  river?: River | null;
+  air?: { aqi: number; category: string; pm2_5: number } | null;
+  tides?: { name: string; events: TideEvent[] } | null;
+  moon?: { phase: string; illumination: number; angle: number; rise?: string; set?: string; next_full?: string; next_new?: string } | null;
+  sun?: {
+    sunrise?: string; sunset?: string; dawn?: string; dusk?: string; noon?: string; day_length?: number;
+    change?: number; tomorrow_sunrise?: string; golden_evening_start?: string; noon_altitude?: number;
+  } | null;
+  radar?: string | null;
+}
+
+export interface Point {
+  time: string;
+  temperature: Series; humidity: Series; pressure: Series; rain: Series;
+}
+export interface Series { station: number | null; estimate: number | null; last_year: number | null }
+export interface History {
+  success: boolean; configured: boolean; range: string;
+  resolution: 'minutes' | 'hour' | 'day'; step_minutes?: number; points: Point[];
+}
+
+export const RANGES = ['1h', '3h', '6h', '12h', '24h', '7d', '30d', '1y'] as const;
+export type Range = (typeof RANGES)[number];
