@@ -58,7 +58,7 @@ export function App() {
         {s.outlook && <Alerts alerts={s.outlook.alerts} />}
 
         <div id="now" className="nowgrid">
-          <Hero current={s.current} outlook={s.outlook} history={s.history} stale={s.stale}
+          <Hero current={s.current} outlook={s.outlook} day={s.day} stale={s.stale}
             connected={s.connected} now={s.now} metric={focus} onMetric={m => setFocus(focus === m ? null : m)} />
         </div>
         <Charts history={s.history} range={s.range} onRange={s.setRange} focus={focus} onFocus={setFocus} />
@@ -66,7 +66,7 @@ export function App() {
         <div id="forecast" className="stack">
           {s.outlook ? (
             <>
-              <Picture current={s.current} outlook={s.outlook} history={s.history} stale={s.stale} />
+              <Picture current={s.current} outlook={s.outlook} stale={s.stale} />
               <Forecast outlook={s.outlook} measuredTemp={s.stale ? null : s.current.current.temperature} />
             </>
           ) : <p className="muted pad">Loading forecast…</p>}

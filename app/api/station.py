@@ -72,12 +72,16 @@ async def station_current(request: Request):
     since = (report.now - timedelta(hours=2)).replace(tzinfo=None)
     recent = await db.get_rain_since(device_id, since.isoformat(timespec="seconds"))
 
+    # A little over the three hours the temperature rate looks back
+    since = (report.now - timedelta(hours=3, minutes=15)).replace(tzinfo=None)
+    sensors = await db.get_sensor_since(device_id, since.isoformat(timespec="seconds"))
+
     return json(
         {
             "success": True,
             "configured": True,
             **report.current(latest),
-            "insights": report.insights(latest, recent),
+            "insights": report.insights(latest, recent, sensors),
         }
     )
 

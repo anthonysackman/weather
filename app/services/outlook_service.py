@@ -264,6 +264,9 @@ def callouts(forecast: dict, local_now: datetime, limit: int = 3) -> list:
         rain = (2, "umbrella", text + amount)
     elif start:
         rain = (2, "umbrella", f"Rain likely from {clock(start['time'], local_now)}{amount}")
+    elif total >= 0.05:
+        # No hour is likely to be wet, but the amounts add up to something
+        rain = (8, "umbrella", f"Light rain possible, {total:.1f} in over 24 hours")
     else:
         rain = (9, "umbrella", "Dry for the next 24 hours")
     notes.append(rain)

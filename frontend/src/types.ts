@@ -12,6 +12,8 @@ export interface Current {
   insights: {
     pressure_change_3h: number | null;
     pressure_trend: string | null;
+    temperature_rate?: number | null;               // °F per hour, from recent readings
+    model_bias?: { degrees: number; hours: number } | null; // model minus station
     dew_point: number | null;
     rain_last_hour: number | null;
     rain_year: number | null;

@@ -17,6 +17,7 @@ export function useStation() {
   const [current, setCurrent] = useState<Current | null>(null);
   const [outlook, setOutlook] = useState<Outlook | null>(null);
   const [history, setHistory] = useState<History | null>(null);
+  const [day, setDay] = useState<History | null>(null); // last 24 h, whatever the charts show
   const [health, setHealth] = useState<DeviceHealth | null>(null);
   const [range, setRangeState] = useState<Range>(savedRange);
   const [connected, setConnected] = useState(false);
@@ -38,6 +39,10 @@ export function useStation() {
     } catch (e) { setError((e as Error).message); }
   }, []);
 
+  const loadDay = useCallback(async () => {
+    try { const h = await fetchHistory('24h'); if (h.configured) setDay(h); } catch { /* keep the last one */ }
+  }, []);
+
   const loadOutlook = useCallback(async () => {
     outlookAt.current = Date.now();
     try {
@@ -55,9 +60,9 @@ export function useStation() {
       const c = await fetchCurrent();
       if (!c.configured) { setWaiting(true); return; }
       setWaiting(false); setError(null); setCurrent(c);
-      await loadHistory(rangeRef.current);
+      await Promise.all([loadHistory(rangeRef.current), loadDay()]);
     } catch (e) { setError((e as Error).message); }
-  }, [loadHistory]);
+  }, [loadHistory, loadDay]);
 
   const setRange = useCallback((r: Range) => {
     setRangeState(r); rangeRef.current = r;
@@ -93,5 +98,5 @@ export function useStation() {
 
   const at = current?.current.at ?? null;
   const stale = !at || now - Date.parse(at) >= STALE_MS;
-  return { current, outlook, history, health, range, setRange, connected, error, waiting, now, stale };
+  return { current, outlook, history, day, health, range, setRange, connected, error, waiting, now, stale };
 }

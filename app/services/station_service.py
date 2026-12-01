@@ -133,6 +133,37 @@ def rain_last_hour(readings: List[tuple], now: datetime) -> float:
     return total
 
 
+# The temperature rate looks back this far, and needs at least this much
+RATE_WINDOW = timedelta(hours=3)
+RATE_MINIMUM = timedelta(hours=1)
+# The model is compared with the station over this many hours, if it has enough
+BIAS_HOURS = 24
+BIAS_MINIMUM = 6
+
+
+def temperature_rate(rows: List[dict], now: datetime) -> Optional[float]:
+    """
+    Degrees F per hour over up to the last three hours of unbroken readings.
+    `rows` are individual sensor readings, oldest first. None when the station
+    is quiet or has not been reporting for an hour since its last gap.
+    """
+    run = []
+    for row in reversed(rows):
+        if row.get("temperature_c") is None:
+            continue
+        when = parse_utc(row["received_at"])
+        later = run[-1][0] if run else now
+        if later - when > ONLINE_WINDOW or (run and run[0][0] - when > RATE_WINDOW):
+            break
+        run.append((when, fahrenheit(row["temperature_c"])))
+    if not run:
+        return None
+    (end, last), (start, first) = run[0], run[-1]
+    if end - start < RATE_MINIMUM:
+        return None
+    return rounded((last - first) / ((end - start).total_seconds() / 3600), 1)
+
+
 def pressure_trend(change: Optional[float]) -> Optional[str]:
     """Describe a three hour pressure change in inHg."""
     if change is None:
@@ -246,7 +277,25 @@ class StationReport:
             },
         }
 
-    def insights(self, latest: Optional[dict], recent_rain: List[tuple]) -> dict:
+    def model_bias(self) -> Optional[dict]:
+        """How far the model has run above the station over the last day."""
+        differences = []
+        for offset in range(BIAS_HOURS):
+            key = hour_key(self.now - timedelta(hours=offset))
+            measured = self.station.get(key, {}).get("temperature")
+            modelled = self.model.get(key, {}).get("temperature")
+            if measured is not None and modelled is not None:
+                differences.append(modelled - measured)
+        if len(differences) < BIAS_MINIMUM:
+            return None
+        return {"degrees": rounded(mean(differences), 1), "hours": len(differences)}
+
+    def insights(
+        self,
+        latest: Optional[dict],
+        recent_rain: List[tuple],
+        recent_sensor: Optional[List[dict]] = None,
+    ) -> dict:
         """What the station's own readings say."""
         latest = latest or {}
         pressure = inches_of_mercury(latest.get("pressure_hpa"))
@@ -262,6 +311,8 @@ class StationReport:
         return {
             "pressure_change_3h": rounded(change),
             "pressure_trend": pressure_trend(change),
+            "temperature_rate": temperature_rate(recent_sensor or [], self.now),
+            "model_bias": self.model_bias(),
             "dew_point": rounded(
                 dew_point(latest.get("temperature_c"), latest.get("humidity")), 0
             ),
@@ -418,11 +469,16 @@ class StationReport:
                     "estimate": rounded(self._model_day(day, metric)),
                     "last_year": rounded(last),
                 }
-            # Daily rain follows the same rules as the rain page
-            inches, source = self.rain.day(day)
+            # Both are shown, so a partly measured day keeps its gauge amount.
+            # The daily archive stops at yesterday, so today's model is hourly.
+            modelled = self.rain.model.get(day)
+            if day == self.today:
+                hourly = [h.get("rain") for h in self.model_days.get(day, [])]
+                hourly = [v for v in hourly if v is not None]
+                modelled = sum(hourly) if hourly else None
             point["rain"] = {
-                "station": rounded(inches, 3) if source == "gauge" else None,
-                "estimate": rounded(inches, 3) if source == "estimate" else None,
+                "station": rounded(self.rain.gauge.get(day), 3),
+                "estimate": rounded(modelled, 3),
                 "last_year": self.rain.total(before, before),
             }
             points.append(point)

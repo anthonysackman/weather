@@ -1,8 +1,7 @@
-import type { Current, History, Outlook } from '../types';
+import type { Current, Outlook } from '../types';
 import { cap, dayTime, fmt, hourLabel, known } from '../format';
-import { tempTrend } from './Hero';
 
-interface Props { current: Current; outlook: Outlook; history: History | null; stale: boolean }
+interface Props { current: Current; outlook: Outlook; stale: boolean }
 
 type Src = 'MEASURED' | 'MODEL' | 'OFFICIAL';
 const SRC: Record<Src, string> = { MEASURED: 'station', MODEL: 'forecast', OFFICIAL: 'source' };
@@ -19,40 +18,23 @@ function pressureHint(trend: string | null): string {
   return 'Steady: no big change coming from pressure';
 }
 
-// How far the model has been off your station over the loaded history
-function modelBias(history: History | null): { bias: number; n: number } | null {
-  if (!history || history.resolution === 'day') return null;
-  const diffs = history.points
-    .map(p => (known(p.temperature.station) && known(p.temperature.estimate) ? p.temperature.estimate - p.temperature.station : null))
-    .filter(known);
-  if (diffs.length < 6) return null;
-  return { bias: diffs.reduce((a, b) => a + b, 0) / diffs.length, n: diffs.length };
-}
-
-export function Picture({ current, outlook, history, stale }: Props) {
+export function Picture({ current, outlook, stale }: Props) {
   const f = outlook.forecast;
   if (!f) return null;
   const hours = f.hourly.slice(0, 24);
-  const WET = 60;
-  const wetNow = (hours[0]?.chance ?? 0) >= WET || (hours[1]?.chance ?? 0) >= WET;
-  const firstWet = hours.findIndex(h => (h.chance ?? 0) >= WET);
-  let lastWetRun = -1;
-  if (wetNow) { let i = 0; while (i < hours.length && (hours[i].chance ?? 0) >= WET) i++; lastWetRun = i; }
-  const rainLine = wetNow
-    ? lastWetRun >= hours.length ? 'Rain all day and night' : `Wet until about ${hourLabel(hours[lastWetRun].time)}`
-    : firstWet >= 0 ? `Rain starts about ${hourLabel(hours[firstWet].time)}` : 'Dry for the next 24 hours';
+  const rainLine = f.callouts.find(c => c.icon === 'umbrella')?.text ?? 'No rain outlook';
 
   const now = !stale && known(current.current.temperature) ? current.current.temperature : f.conditions.temperature;
   const lows = hours.reduce((a, b) => (b.temperature < a.temperature ? b : a), hours[0]);
   const highs = hours.reduce((a, b) => (b.temperature > a.temperature ? b : a), hours[0]);
-  const trend = tempTrend(history);
+  const trend = stale ? null : current.insights.temperature_rate;
 
   const gust = Math.max(0, ...f.callouts.map(c => Number(/gusts? to (\d+)/i.exec(c.text)?.[1] ?? 0)));
   const alerts = (outlook.alerts ?? []);
   const tides = outlook.tides?.events.filter(e => e.type === 'high' && Date.parse(e.time) > Date.now()) ?? [];
   const topTide = tides.length ? tides.reduce((a, b) => (b.height > a.height ? b : a)) : null;
   const peak = outlook.river?.forecast_peak;
-  const bias = modelBias(history);
+  const bias = current.insights.model_bias;
   const { insights, today } = current;
 
   const headline = [
@@ -114,10 +96,10 @@ export function Picture({ current, outlook, history, stale }: Props) {
           <span className="label"><Icon name="scale" /> Model check <Tag s="MODEL" /></span>
           {bias ? (
             <>
-              <span className="big2">{Math.abs(bias.bias) < 0.8 ? 'On target' : `Running ${Math.abs(bias.bias).toFixed(1)}° ${bias.bias > 0 ? 'warm' : 'cool'}`}</span>
-              <span className="sub">Against your station over {bias.n} readings. Shift the model's numbers by about {(-bias.bias).toFixed(1)}° to match your hill.</span>
+              <span className="big2">{Math.abs(bias.degrees) < 0.8 ? 'On target' : `Running ${Math.abs(bias.degrees).toFixed(1)}° ${bias.degrees > 0 ? 'warm' : 'cool'}`}</span>
+              <span className="sub">Against your station over {bias.hours} hours of the last day. Shift the model's numbers by about {(-bias.degrees).toFixed(1)}° to match your hill.</span>
             </>
-          ) : <span className="sub">Needs a few hours of readings to compare.</span>}
+          ) : <span className="sub">Needs 6 hours of readings in the last day to compare.</span>}
         </div>
       </div>
     </section>

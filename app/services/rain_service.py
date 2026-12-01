@@ -194,6 +194,10 @@ class RainReport:
                     "date": d.isoformat(),
                     "inches": None if inches is None else round(inches, 3),
                     "source": source,
+                    # What the gauge caught on a day where the estimate counts
+                    "partial": round(self.gauge[d], 3)
+                    if source != "gauge" and d in self.gauge
+                    else None,
                     "last_year": self.total(
                         same_day_last_year(d), same_day_last_year(d)
                     ),

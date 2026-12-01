@@ -4,7 +4,7 @@ import { Spark } from './Spark';
 import { ago, cap, fmt, known } from '../format';
 
 interface Props {
-  current: Current; outlook: Outlook | null; history: History | null;
+  current: Current; outlook: Outlook | null; day: History | null;
   stale: boolean; connected: boolean; now: number;
   metric: Metric | null; onMetric: (m: Metric) => void;
 }
@@ -12,24 +12,18 @@ interface Props {
 const trendIcon = (t: string | null) =>
   !t ? '' : t.startsWith('rising') ? 'trending-up' : t.startsWith('falling') ? 'trending-down' : 'arrow-narrow-right';
 
-// How the station's temperature moved over the last few hourly readings
-export function tempTrend(history: History | null): number | null {
-  if (!history || history.resolution === 'day') return null;
-  const pts = history.points.map(p => p.temperature.station).filter(known);
-  if (pts.length < 4) return null;
-  const hours = history.resolution === 'minutes' ? (history.step_minutes ?? 5) / 60 : 1;
-  const span = Math.min(pts.length - 1, Math.round(3 / hours));
-  return (pts[pts.length - 1] - pts[pts.length - 1 - span]) / (span * hours);
-}
-
-export function Hero({ current, outlook, history, stale, connected, now, metric, onMetric }: Props) {
+export function Hero({ current, outlook, day, stale, connected, now, metric, onMetric }: Props) {
   const { current: c, today, insights } = current;
   const f = outlook?.forecast;
   const measured = !stale && known(c.temperature);
   const temp = measured ? c.temperature : f?.conditions.temperature ?? current.estimate.temperature;
   const live = connected && !stale;
-  const series = (m: Metric) => history?.points.map(p => p[m].station) ?? [];
-  const perHour = tempTrend(history);
+  // Mini graphs cover the last 24 hours; the rain one covers only today
+  const todayDate = new Date(now).toDateString();
+  const series = (m: Metric) => (day?.points ?? [])
+    .filter(p => m !== 'rain' || new Date(p.time).toDateString() === todayDate)
+    .map(p => p[m].station);
+  const perHour = insights.temperature_rate;
   const later = f?.hourly[6]?.temperature ?? null;
 
   const tiles: { key: Metric; label: string; value: string; sub: string; warn?: boolean }[] = [

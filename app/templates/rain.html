@@ -97,7 +97,9 @@
             <strong>Estimate</strong> is modelled rain for the area from
             <a href="https://open-meteo.com/">Open-Meteo</a>, used for days the gauge
             did not fully cover. It can differ noticeably from a real gauge.
-            Snow is not included in estimates.
+            <strong>Gauge, part of day</strong> is what the gauge caught on such a
+            day; it is shown but not added to the totals. Snow is not included in
+            estimates.
         </p>
     </div>
 </main>
@@ -209,14 +211,23 @@
     function showCharts(history) {
         const { daily, monthly, cumulative } = history;
         const bySource = source => daily.map(d => d.source === source ? d.inches : null);
+        const partial = daily.map(d => d.partial ?? null);
+        const hasPartial = partial.some(v => v !== null);
+        // Drawn beside the estimate rather than stacked, as it is not added to it
+        const partDay = hasPartial ? [{
+            ...bars('Gauge, part of day', '--gauge', partial, 'part'),
+            backgroundColor: css('--gauge') + '80',
+        }] : [];
 
         drawChart('daily', 'bar', daily.map(d => shortDate(d.date)), [
             bars('Gauge', '--gauge', bySource('gauge'), 'now'),
             bars('Estimate', '--estimate', bySource('estimate'), 'now'),
+            ...partDay,
             bars('Last year', '--last-year', daily.map(d => d.last_year), 'before'),
         ], true);
-        showTable('daily-table', ['Date', 'This year', 'Source', 'Last year'],
-            [...daily].reverse().map(d => [shortDate(d.date), inches(d.inches), d.source || '—', inches(d.last_year)]));
+        showTable('daily-table', ['Date', 'Counted', 'Source', 'Gauge, part of day', 'Last year'],
+            [...daily].reverse().map(d => [shortDate(d.date), inches(d.inches), d.source || '—',
+                inches(d.partial), inches(d.last_year)]));
 
         drawChart('monthly', 'bar', MONTHS, [
             bars('Gauge', '--gauge', monthly.map(m => m.gauge), 'now'),

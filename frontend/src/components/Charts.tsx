@@ -55,7 +55,11 @@ function MetricChart({ history, metric, tall, onFocus, compare }:
       if (bars) { s.paths = uPlot.paths.stepped?.({ align: 1 }); s.fill = undefined; s.points = { show: sparse, size: 5, fill: forecast }; }
       series.push(s); cols.push(data.estimate);
     }
-    if (hasLast && !bars) { series.push(line('Last year', last, undefined, 1.4)); cols.push(data.last); }
+    if (hasLast) {
+      const s: uPlot.Series = line('Last year', last, undefined, 1.4);
+      if (bars) { s.paths = uPlot.paths.stepped?.({ align: 1 }); s.fill = undefined; }
+      series.push(s); cols.push(data.last);
+    }
 
     const plot = new uPlot({
       width: el.clientWidth, height: height(el.clientWidth), padding: [8, 6, 0, 0], legend: { show: false },
@@ -86,9 +90,19 @@ function MetricChart({ history, metric, tall, onFocus, compare }:
   }, [data, metric, meta.bars, tall, compare]);
 
   const lastIdx = data.station.map(known).lastIndexOf(true);
+  // Rain adds up, so it reads as a total until a point is picked on the chart
+  const totals = !!meta.bars && cursor === null;
   const at = cursor ?? (lastIdx >= 0 ? lastIdx : null);
-  const v = (arr?: (number | null)[]) => (at !== null && arr ? fmt(arr[at], meta.places, meta.unit) : '—');
-  const when = at !== null && data.x[at] !== undefined
+  const total = (arr: (number | null)[]) => {
+    const have = arr.filter(known);
+    return have.length ? have.reduce((a, b) => a + b, 0) : null;
+  };
+  const v = (arr?: (number | null)[]) => {
+    if (!arr) return '—';
+    if (totals) return fmt(total(arr), meta.places, meta.unit);
+    return at !== null ? fmt(arr[at], meta.places, meta.unit) : '—';
+  };
+  const when = totals ? `Total, ${history.range}` : at !== null && data.x[at] !== undefined
     ? new Date(data.x[at] * 1000).toLocaleString([], history.resolution === 'day'
       ? { weekday: 'short', month: 'short', day: 'numeric' } : { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
   const empty = !data.station.some(known);
@@ -104,9 +118,10 @@ function MetricChart({ history, metric, tall, onFocus, compare }:
       <div className="readout">
         <div><span className="tag station small">MEASURED</span><strong>{v(data.station)}</strong></div>
         {compare && data.estimate.some(known) && <div><span className="tag forecast small">MODEL</span><strong>{v(data.estimate)}</strong></div>}
-        {compare && data.last.some(known) && !meta.bars && <div><span className="tag lastyear small">LAST YEAR</span><strong>{v(data.last)}</strong></div>}
+        {compare && data.last.some(known) && <div><span className="tag lastyear small">LAST YEAR</span><strong>{v(data.last)}</strong></div>}
       </div>
       <div className="plot" ref={host} />
+      {totals && !empty && <p className="muted small">Totals add up only the times that have data.</p>}
       {empty && <p className="muted pad">No station readings in this range yet.</p>}
     </section>
   );
