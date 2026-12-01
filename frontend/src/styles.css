@@ -58,45 +58,28 @@ main { max-width: 1180px; margin: 0 auto; grid-template-columns: minmax(0, 1fr);
 .tagrow h3 { font-size: 15px; font-weight: 650; }
 
 /* Top: hero beside charts */
-.nowgrid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 900px) { .nowgrid { grid-template-columns: minmax(340px, 400px) minmax(0, 1fr); align-items: stretch; } }
 
-.hero { display: flex; flex-direction: column; gap: 14px; }
-.dialbox { position: relative; background: none; border: 0; padding: 0; cursor: pointer; border-radius: 16px; width: 100%; max-width: 300px; margin: 0 auto; }
-@media (max-width: 760px) { .dialbox { max-width: 250px; } .dialtext { padding-bottom: 16px; } }
+
+.hero { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .hero { grid-template-columns: 300px minmax(0, 1fr); align-items: center; } }
+.dialbox { position: relative; background: none; border: 0; padding: 0; cursor: pointer; border-radius: 16px; width: 100%; max-width: 250px; margin: 0 auto; }
 .dialbox.on, .dialbox:hover { background: rgba(255,255,255,.035); }
 .dial { width: 100%; height: auto; display: block; }
-.dialtext { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 22px; gap: 6px; pointer-events: none; }
-.big { font-size: clamp(64px, 17vw, 88px); font-weight: 700; line-height: 1; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
+.dialtext { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 20px; gap: 2px; pointer-events: none; }
+.big { font-size: clamp(46px, 11vw, 64px); font-weight: 700; line-height: 1; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
 .range { display: flex; align-items: baseline; gap: 10px; font-size: 18px; font-weight: 650; }
 .range small { text-transform: uppercase; letter-spacing: .08em; font-size: 10px; }
-.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.tile { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 12px 12px 30px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid var(--card-line); cursor: pointer; min-height: 104px; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-content: center; }
+@media (min-width: 900px) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.tile { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 11px 12px 30px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid var(--card-line); cursor: pointer; min-height: 96px; }
 .tile.static { cursor: default; padding-bottom: 12px; }
 .tile.on { border-color: var(--station); background: rgba(76,201,240,.1); }
 .tile.warn .value { color: var(--warn); }
 .tile .label { color: var(--muted); font-size: 12px; }
-.tile .value { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tile .value { font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .tile .sub { color: var(--muted); font-size: 11px; line-height: 1.3; }
 .spark { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 26px; }
 .stale-note { margin: 0; padding: 10px 12px; border-radius: 12px; background: rgba(255,138,92,.16); color: #ffd2a8; font-size: 13px; }
-
-/* Chart panel */
-.chartpanel { display: flex; flex-direction: column; gap: 10px; }
-.seg { display: inline-flex; padding: 3px; border-radius: 12px; background: rgba(255,255,255,.07); max-width: 100%; overflow-x: auto; }
-.seg button, .chips button { border: 0; background: none; padding: 7px 13px; border-radius: 9px; cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; }
-.seg button[aria-pressed="true"] { background: var(--station); color: #031a24; }
-.readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; min-height: 34px; }
-.readout > div { display: flex; align-items: center; gap: 8px; }
-.readout strong { font-size: 20px; font-variant-numeric: tabular-nums; }
-.when { margin-left: auto; }
-.plot { width: 100%; min-width: 0; overflow: hidden; touch-action: pan-y; min-height: 230px; }
-.plot .u-over, .plot .u-under { touch-action: pan-y; }
-.uplot { font-family: inherit; }
-.chips { display: flex; gap: 4px; overflow-x: auto; padding: 2px; scrollbar-width: none; }
-.chips::-webkit-scrollbar, .seg::-webkit-scrollbar { display: none; }
-.chips button { flex: 1; text-align: center; border: 1px solid transparent; }
-.chips button[aria-pressed="true"] { border-color: var(--station); color: var(--text); background: rgba(76,201,240,.14); }
 
 /* Forecast */
 .fnow { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
@@ -121,9 +104,9 @@ foreignObject i { font-size: 22px; color: #dbe6ff; }
 .span { position: absolute; top: 0; height: 8px; border-radius: 4px; }
 
 /* Around */
-.aroundgrid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
-.wide2 { grid-column: span 2; }
-@media (max-width: 640px) { .wide2 { grid-column: auto; } }
+.aroundgrid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 640px) { .aroundgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .wide2 { grid-column: span 2; } }
+@media (min-width: 1000px) { .aroundgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); } .wide2 { grid-column: span 2; } .radarcard { grid-column: 1 / -1; } }
 .value { font-size: 26px; font-weight: 700; margin: 2px 0 8px; font-variant-numeric: tabular-nums; }
 .windrow { display: flex; align-items: center; gap: 14px; }
 .compass, .moondisc { width: 92px; height: 92px; flex: none; }
@@ -157,3 +140,60 @@ foreignObject i { font-size: 22px; color: #dbe6ff; }
   #now, #forecast, #around { scroll-margin-top: 54px; }
 }
 @media (prefers-reduced-motion: reduce) { .dot.live { animation: none; } html { scroll-behavior: auto; } }
+
+/* Hero extras */
+.rate { font-size: 13px; font-weight: 650; color: var(--muted); display: flex; gap: 4px; align-items: center; }
+.rate.up { color: #ffb08a; } .rate.down { color: #8ecbff; }
+.legend { margin: 0; display: grid; gap: 4px; font-size: 13px; }
+.legend > div { display: flex; justify-content: space-between; gap: 10px; }
+.legend dt { color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.legend dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.sw { width: 14px; height: 6px; border-radius: 3px; display: inline-block; }
+.sw.white { background: #fff; } .sw.amber { background: #ffb454; height: 10px; width: 4px; }
+.sw.ghost { width: 10px; height: 10px; border-radius: 50%; border: 2px dashed #ffb454; background: none; }
+@media (max-width: 760px) {
+  .herodial { display: grid; grid-template-columns: 46% 1fr; grid-template-areas: "head head" "dial legend"; gap: 4px 12px; align-items: center; }
+  .herodial .tagrow { grid-area: head; margin: 0; }
+  .herodial .dialbox { grid-area: dial; }
+  .herodial .legend { grid-area: legend; }
+  .tile { min-height: 84px; }
+  .herodial .big { font-size: 38px; letter-spacing: -1px; }
+  .herodial .rate { font-size: 11px; }
+  .legend { font-size: 12px; } .legend dd { white-space: nowrap; }
+  .chips button { padding: 7px 7px; font-size: 12px; }
+}
+
+/* Charts */
+.chartbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; padding: 10px 12px; }
+.chips { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; flex: 1 1 320px; }
+.chips::-webkit-scrollbar, .seg::-webkit-scrollbar { display: none; }
+.chips button, .seg button { border: 1px solid transparent; background: none; padding: 7px 12px; border-radius: 9px; cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; flex: 1; }
+.chips button[aria-pressed="true"] { border-color: var(--station); color: var(--text); background: rgba(76,201,240,.14); }
+.seg { display: inline-flex; padding: 3px; border-radius: 12px; background: rgba(255,255,255,.07); max-width: 100%; overflow-x: auto; }
+.seg button[aria-pressed="true"] { background: var(--station); color: #031a24; }
+.toggle { color: var(--muted); font-size: 13px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.chartgrid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .chartgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .chartgrid.one { grid-template-columns: minmax(0, 1fr); } }
+.mchart { padding: 12px 14px 8px; }
+.mhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.mtitle { background: none; border: 0; padding: 0; display: flex; gap: 8px; align-items: center; cursor: pointer; color: var(--text); }
+.mtitle h3 { font-size: 15px; } .mtitle i { color: var(--muted); }
+.readout { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 6px 0 2px; }
+.readout > div { display: flex; align-items: center; gap: 7px; }
+.readout strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+.when { white-space: nowrap; }
+.plot { width: 100%; min-width: 0; overflow: hidden; touch-action: pan-y; }
+.uplot { font-family: inherit; }
+
+/* The picture */
+.stack { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.headline { font-size: clamp(18px, 3.2vw, 24px); font-weight: 700; margin: 4px 0 14px; line-height: 1.25; }
+.chips2 { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); }
+.chip2 { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid var(--card-line); min-width: 0; }
+.chip2 .label { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; color: var(--muted); font-size: 12px; font-weight: 600; }
+.chip2 .label .tag { margin-left: auto; }
+.chip2 .sub { font-size: 12.5px; color: var(--muted); line-height: 1.4; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.chip2 .sub strong { color: var(--text); }
+.big2 { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rainbars { width: 100%; height: 40px; display: block; }
+.upnext { margin: 0; padding-left: 16px; display: grid; gap: 4px; font-size: 13.5px; }

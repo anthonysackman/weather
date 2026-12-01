@@ -189,7 +189,7 @@ export function MoonCard({ o }: { o: Outlook }) {
 export function Radar({ o }: { o: Outlook }) {
   if (!o.radar) return null;
   return (
-    <section className="card around wide2">
+    <section className="card around wide2 radarcard">
       <header className="tagrow"><h3><Icon name="radar-2" /> Radar</h3><Source>NWS</Source></header>
       <img className="radar" alt="Animated radar loop from the National Weather Service"
         src={`${o.radar}?t=${Math.floor(Date.now() / 300000)}`} loading="lazy" />

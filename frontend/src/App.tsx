@@ -3,7 +3,8 @@ import { useStation } from './useStation';
 import type { Metric } from './types';
 import { Sky } from './components/Sky';
 import { Hero } from './components/Hero';
-import { ChartPanel } from './components/ChartPanel';
+import { Charts } from './components/Charts';
+import { Picture } from './components/Picture';
 import { Forecast } from './components/Forecast';
 import { Alerts } from './components/Alerts';
 import { Air, MoonCard, Radar, River, SunCard, Tides, Wind } from './components/Around';
@@ -17,7 +18,7 @@ const TABS = [
 
 export function App() {
   const s = useStation();
-  const [metric, setMetric] = useState<Metric>('temperature');
+  const [focus, setFocus] = useState<Metric | null>(null);
   const [tab, setTab] = useState<string>('now');
 
   // Highlight the tab whose section is on screen
@@ -55,13 +56,17 @@ export function App() {
 
         <div id="now" className="nowgrid">
           <Hero current={s.current} outlook={s.outlook} history={s.history} stale={s.stale}
-            connected={s.connected} now={s.now} metric={metric} onMetric={setMetric} />
-          <ChartPanel history={s.history} metric={metric} onMetric={setMetric} range={s.range} onRange={s.setRange} />
+            connected={s.connected} now={s.now} metric={focus} onMetric={m => setFocus(focus === m ? null : m)} />
         </div>
+        <Charts history={s.history} range={s.range} onRange={s.setRange} focus={focus} onFocus={setFocus} />
 
-        <div id="forecast">
-          {s.outlook ? <Forecast outlook={s.outlook} measuredTemp={s.stale ? null : s.current.current.temperature} />
-            : <p className="muted pad">Loading forecast…</p>}
+        <div id="forecast" className="stack">
+          {s.outlook ? (
+            <>
+              <Picture current={s.current} outlook={s.outlook} history={s.history} stale={s.stale} />
+              <Forecast outlook={s.outlook} measuredTemp={s.stale ? null : s.current.current.temperature} />
+            </>
+          ) : <p className="muted pad">Loading forecast…</p>}
         </div>
 
         {s.outlook && (
