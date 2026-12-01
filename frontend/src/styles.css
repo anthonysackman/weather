@@ -218,3 +218,9 @@ a.pill { text-decoration: none; cursor: pointer; }
 .recentlog th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 4px 6px; }
 .recentlog td { padding: 5px 6px; border-top: 1px solid var(--card-line); }
 .recentlog tr.gap td { color: var(--forecast); }
+
+/* UV index */
+.aqi.uv { background: linear-gradient(90deg, #3dd97a 0 27%, #f4d35e 27% 54%, #ff9d3d 54% 73%, #ff4d4d 73% 100%); }
+.uvbars { display: flex; align-items: flex-end; gap: 3px; height: 40px; margin-top: 10px; }
+.uvbars i { flex: 1; border-radius: 3px; background: #ffcc4d; opacity: .85; }
+@media (min-width: 1000px) { .fullrow { grid-column: 1 / -1; } }

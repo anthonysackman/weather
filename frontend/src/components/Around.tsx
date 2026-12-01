@@ -46,6 +46,41 @@ export function Air({ o }: { o: Outlook }) {
   );
 }
 
+// WHO bands: how fast unprotected skin burns
+const UV_BANDS = [
+  { to: 3, name: 'Low', tip: 'No protection needed' },
+  { to: 6, name: 'Moderate', tip: 'Sunscreen if out for hours' },
+  { to: 8, name: 'High', tip: 'Cover up and use sunscreen' },
+  { to: 11, name: 'Very high', tip: 'Shade midday, sunscreen' },
+  { to: Infinity, name: 'Extreme', tip: 'Avoid midday sun' },
+];
+const uvBand = (v: number) => UV_BANDS.find(b => v < b.to)!;
+
+export function UV({ o }: { o: Outlook }) {
+  const c = o.forecast?.conditions;
+  if (!c || !known(c.uv_max)) return null;
+  const peak = Math.max(c.uv_max, 0);
+  const band = uvBand(peak);
+  const hours = (c.uv_hours ?? []).filter(h => h.uv > 0);
+  const top = Math.max(peak, 3);
+  return (
+    <section className="card around">
+      <header className="tagrow"><h3><Icon name="sun-electricity" /> UV index</h3><Source>MODEL</Source></header>
+      <div className="value">{fmt(peak, 1)} <small>{band.name} today</small></div>
+      <div className="aqi uv"><i style={{ left: `${Math.min(100, (peak / 11) * 100)}%` }} /></div>
+      <div className="muted">
+        {peak < 0.5 ? 'Next to no UV today.' : `${band.tip}${c.uv_peak_time ? ` · peaks ${timeOf(c.uv_peak_time)}` : ''}`}
+        {known(c.uv_now) && c.is_day ? ` · now ${fmt(c.uv_now, 1)}` : ''}
+      </div>
+      {hours.length > 1 && (
+        <div className="uvbars" role="img" aria-label="UV index by hour today">
+          {hours.map(h => <i key={h.time} title={`${timeOf(h.time)}: ${h.uv.toFixed(1)}`} style={{ height: `${Math.max(8, (h.uv / top) * 100)}%` }} />)}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function River({ o }: { o: Outlook }) {
   const r = o.river;
   if (!r) return null;
@@ -105,7 +140,7 @@ export function Tides({ o }: { o: Outlook }) {
   const highs = ahead.filter(e => e.type === 'high');
   const peak = highs.length ? highs.reduce((a, b) => (b.height > a.height ? b : a)) : null;
   return (
-    <section className="card around wide2">
+    <section className="card around wide2 fullrow">
       <header className="tagrow"><h3><Icon name="wave-sine" /> Tides · {o.tides.name}</h3><Source>NOAA</Source></header>
       <div className="value">{next.type === 'high' ? 'Rising' : 'Falling'} to {next.height.toFixed(1)} ft <small>at {timeOf(new Date(next.at).toISOString())}</small></div>
       <svg viewBox="0 0 300 100" className="mini" preserveAspectRatio="none" role="img" aria-label="Predicted tide">
@@ -169,7 +204,7 @@ export function MoonCard({ o }: { o: Outlook }) {
   const flip = m.angle > 180 ? 'translate(100 0) scale(-1 1)' : undefined;
   const d = (v?: string) => (v ? new Date(v).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '—');
   return (
-    <section className="card around">
+    <section className="card around wide2">
       <header className="tagrow"><h3><Icon name="moon" /> Moon</h3><Source>CALCULATED</Source></header>
       <div className="windrow">
         <svg viewBox="0 0 100 100" className="moondisc" aria-hidden="true">

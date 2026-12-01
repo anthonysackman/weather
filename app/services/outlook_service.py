@@ -131,9 +131,9 @@ async def fetch_forecast(lat: float, lon: float, tz_name: str) -> dict:
             "precipitation_unit": "inch",
             "forecast_days": 7,
             "current": "temperature_2m,apparent_temperature,weather_code,is_day,"
-            "wind_speed_10m,wind_direction_10m,wind_gusts_10m,precipitation",
+            "wind_speed_10m,wind_direction_10m,wind_gusts_10m,precipitation,uv_index",
             "hourly": "temperature_2m,precipitation_probability,precipitation,"
-            "weather_code,wind_gusts_10m,is_day",
+            "weather_code,wind_gusts_10m,is_day,uv_index",
             "daily": "weather_code,temperature_2m_max,temperature_2m_min,"
             "precipitation_sum,precipitation_probability_max,wind_gusts_10m_max,"
             "sunrise,sunset,uv_index_max",
@@ -307,6 +307,9 @@ def shape_forecast(forecast: dict, local_now: datetime) -> dict:
     today = local_now.date().isoformat()
     days = [d for d in forecast["daily"] if d["time"] >= today]
     first_day = days[0] if days else {}
+    # When today's sun is strongest, from the hourly model values
+    sun_hours = [h for h in forecast["hourly"] if h["time"].startswith(today) and h.get("uv_index") is not None]
+    uv_peak = max(sun_hours, key=lambda h: h["uv_index"], default=None)
 
     return {
         "conditions": {
@@ -324,6 +327,12 @@ def shape_forecast(forecast: dict, local_now: datetime) -> dict:
             "sunrise": first_day.get("sunrise"),
             "sunset": first_day.get("sunset"),
             "uv_max": first_day.get("uv_index_max"),
+            "uv_now": current.get("uv_index"),
+            "uv_peak_time": uv_peak["time"] if uv_peak and uv_peak["uv_index"] > 0 else None,
+            "uv_hours": [
+                {"time": h["time"], "uv": h["uv_index"]}
+                for h in sun_hours
+            ],
         },
         "callouts": callouts(forecast, local_now),
         "hourly": [

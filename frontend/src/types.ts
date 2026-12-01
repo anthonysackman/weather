@@ -24,7 +24,8 @@ export interface Conditions {
   temperature: number | null; feels_like: number | null; low: number | null; high: number | null;
   sunrise: string; sunset: string;
   wind_speed: number | null; wind_gusts: number | null; wind_degrees: number | null; wind_from: string | null;
-  uv_max: number | null;
+  uv_max: number | null; uv_now?: number | null; uv_peak_time?: string | null;
+  uv_hours?: { time: string; uv: number }[];
 }
 export interface Hour { time: string; kind: Kind; is_day: boolean; temperature: number; chance: number | null }
 export interface Day { date: string; kind: Kind; description: string; low: number; high: number; precipitation: number | null }
