@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchCurrent, fetchHistory, fetchOutlook, listen, type LiveMessage } from './api';
-import type { Current, History, Outlook, Range } from './types';
+import { fetchCurrent, fetchHealth, fetchHistory, fetchOutlook, listen, type LiveMessage } from './api';
+import type { Current, DeviceHealth, History, Outlook, Range } from './types';
 
 export const STALE_MS = 15 * 60 * 1000;
 const OUTLOOK_MS = 5 * 60 * 1000;
@@ -17,6 +17,7 @@ export function useStation() {
   const [current, setCurrent] = useState<Current | null>(null);
   const [outlook, setOutlook] = useState<Outlook | null>(null);
   const [history, setHistory] = useState<History | null>(null);
+  const [health, setHealth] = useState<DeviceHealth | null>(null);
   const [range, setRangeState] = useState<Range>(savedRange);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -25,6 +26,7 @@ export function useStation() {
   const rangeRef = useRef(range);
   const currentRef = useRef<Current | null>(null);
   const outlookAt = useRef(0);
+  const healthAt = useRef(0);
   currentRef.current = current;
   rangeRef.current = range;
 
@@ -44,6 +46,10 @@ export function useStation() {
     } catch { setOutlook(prev => (prev ? { ...prev, alerts: null } : prev)); }
   }, []);
 
+  const loadHealth = useCallback(async () => {
+    try { const h = await fetchHealth(); if (h.configured) setHealth(h); } catch { /* keep the last picture */ }
+  }, []);
+
   const loadAll = useCallback(async () => {
     try {
       const c = await fetchCurrent();
@@ -60,10 +66,11 @@ export function useStation() {
   }, [loadHistory]);
 
   useEffect(() => {
-    void loadAll(); void loadOutlook();
+    void loadAll(); void loadOutlook(); void loadHealth();
     const receive = (m: LiveMessage) => {
       const c = currentRef.current;
       // A first upload or new rain needs figures only the server can total
+      void loadHealth();
       if (!c || (m.new_tips ?? 0) > 0) { void loadAll(); return; }
       if (m.current) {
         const t = m.current.temperature;
@@ -77,13 +84,14 @@ export function useStation() {
     const tick = window.setInterval(() => {
       setNow(Date.now());
       if (Date.now() - outlookAt.current >= OUTLOOK_MS) void loadOutlook();
+      if (Date.now() - healthAt.current >= 60000) { healthAt.current = Date.now(); void loadHealth(); }
     }, 5000);
-    const visible = () => { if (document.visibilityState === 'visible') { void loadAll(); void loadOutlook(); } };
+    const visible = () => { if (document.visibilityState === 'visible') { void loadAll(); void loadOutlook(); void loadHealth(); } };
     document.addEventListener('visibilitychange', visible);
     return () => { stop(); window.clearInterval(tick); document.removeEventListener('visibilitychange', visible); };
-  }, [loadAll, loadOutlook]);
+  }, [loadAll, loadOutlook, loadHealth]);
 
   const at = current?.current.at ?? null;
   const stale = !at || now - Date.parse(at) >= STALE_MS;
-  return { current, outlook, history, range, setRange, connected, error, waiting, now, stale };
+  return { current, outlook, history, health, range, setRange, connected, error, waiting, now, stale };
 }

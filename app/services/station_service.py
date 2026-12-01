@@ -427,3 +427,94 @@ class StationReport:
             }
             points.append(point)
         return points
+
+
+# The station sends about every 5 minutes; a reading is saved at most every 4
+EXPECTED_SECONDS = 300
+LATE_SECONDS = 450  # 1.5 intervals: one missed report
+OUTAGE_SECONDS = 600  # A gap this long is listed as an outage
+
+
+def device_health(rows: List[dict], now: datetime) -> dict:
+    """
+    How the station itself is doing, from when its readings arrived.
+    `rows` are sensor readings from the last 7 days, oldest first.
+    """
+    times = [parse_utc(r["received_at"]) for r in rows]
+    if not times:
+        return {"state": "never", "expected_seconds": EXPECTED_SECONDS}
+
+    last = times[-1]
+    age = (now - last).total_seconds()
+    state = (
+        "offline"
+        if age > ONLINE_WINDOW.total_seconds()
+        else "late"
+        if age > LATE_SECONDS
+        else "on_time"
+    )
+    next_expected = last + timedelta(seconds=EXPECTED_SECONDS)
+
+    def window(hours: int) -> dict:
+        start = now - timedelta(hours=hours)
+        # Readings can't have been expected before the first one existed
+        span = (now - max(start, times[0])).total_seconds()
+        expected = max(1, round(span / EXPECTED_SECONDS))
+        received = sum(1 for t in times if t >= start)
+        return {
+            "received": received,
+            "expected": expected,
+            "percent": rounded(min(100.0, received / expected * 100), 1),
+        }
+
+    day_start = now - timedelta(hours=24)
+    day = [t for t in times if t >= day_start]
+    gaps = [(a, b) for a, b in zip(day, day[1:]) if (b - a).total_seconds() > OUTAGE_SECONDS]
+    outages = [
+        {"start": a.isoformat(), "end": b.isoformat(),
+         "seconds": int((b - a).total_seconds()), "ongoing": False}
+        for a, b in gaps
+    ]
+    if age > OUTAGE_SECONDS:
+        outages.append({
+            "start": last.isoformat(), "end": None, "seconds": int(age), "ongoing": True,
+        })
+    outages.reverse()
+
+    steps = [(b - a).total_seconds() for a, b in zip(day, day[1:])]
+    hour = now.replace(minute=0, second=0, microsecond=0)
+    counts = {hour_key(hour - timedelta(hours=i)): 0 for i in range(23, -1, -1)}
+    for t in day:
+        key = hour_key(t)
+        if key in counts:
+            counts[key] += 1
+
+    recent = []
+    for i in range(len(rows) - 1, max(len(rows) - 13, -1), -1):
+        row = rows[i]
+        recent.append({
+            "at": times[i].isoformat(),
+            "gap_seconds": int((times[i] - times[i - 1]).total_seconds()) if i else None,
+            "temperature": rounded(fahrenheit(row["temperature_c"]), 1),
+            "humidity": rounded(row["humidity"], 0),
+            "pressure": rounded(inches_of_mercury(row["pressure_hpa"]), 2),
+        })
+
+    return {
+        "state": state,
+        "expected_seconds": EXPECTED_SECONDS,
+        "late_after_seconds": LATE_SECONDS,
+        "offline_after_seconds": int(ONLINE_WINDOW.total_seconds()),
+        "last_at": last.isoformat(),
+        "age_seconds": int(age),
+        "next_expected_at": next_expected.isoformat(),
+        "overdue_seconds": max(0, int((now - next_expected).total_seconds())),
+        "first_at": times[0].isoformat(),
+        "day": window(24),
+        "week": window(24 * 7),
+        "average_seconds": int(sum(steps) / len(steps)) if steps else None,
+        "longest_gap_seconds": int(max(steps)) if steps else None,
+        "outages": outages[:12],
+        "hourly": [{"hour": k, "count": v} for k, v in counts.items()],
+        "recent": recent,
+    }

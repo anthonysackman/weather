@@ -20,6 +20,7 @@ from app.services.station_service import (
     RANGES,
     SHORT_RANGES,
     StationReport,
+    device_health,
     get_model_hours,
 )
 
@@ -123,6 +124,18 @@ async def station_history(request: Request):
             }
         )
     return json({"success": True, "configured": True, **report.history(name)})
+
+
+@station_bp.get("/api/station/health")
+async def station_health(request: Request):
+    """When the station last reported, when it should next, and what it missed."""
+    device_id = await db.get_rain_device_id()
+    if not device_id:
+        return json({"success": True, "configured": False})
+    now = datetime.now(timezone.utc)
+    since = (now - timedelta(days=7)).replace(tzinfo=None)
+    rows = await db.get_sensor_since(device_id, since.isoformat(timespec="seconds"))
+    return json({"success": True, "configured": True, **device_health(rows, now)})
 
 
 @station_bp.get("/api/station/stream")

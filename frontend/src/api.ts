@@ -1,4 +1,4 @@
-import type { Current, History, Outlook, Range } from './types';
+import type { Current, DeviceHealth, History, Outlook, Range } from './types';
 
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url);
@@ -8,6 +8,7 @@ async function getJson<T>(url: string): Promise<T> {
 
 export const fetchCurrent = () => getJson<Current>('/api/station');
 export const fetchOutlook = () => getJson<Outlook>('/api/station/outlook');
+export const fetchHealth = () => getJson<DeviceHealth>('/api/station/health');
 export const fetchHistory = (range: Range) => getJson<History>(`/api/station/history?range=${range}`);
 
 export interface LiveMessage {

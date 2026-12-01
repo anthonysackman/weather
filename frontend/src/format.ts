@@ -37,3 +37,17 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
   const h = Math.floor(m / 60);
   return h < 48 ? `${h} h ${m % 60} min ago` : `${Math.floor(h / 24)} days ago`;
 }
+
+// "4 min", "1 h 5 min", "2 days": a length of time
+export function span(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined) return '—';
+  const m = Math.round(seconds / 60);
+  if (m < 1) return `${Math.round(seconds)} s`;
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+  return `${Math.floor(h / 24)} days`;
+}
+
+export const dayClock = (iso?: string | null) =>
+  iso ? new Date(iso).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '—';

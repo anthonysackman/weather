@@ -6,6 +6,7 @@ import { Hero } from './components/Hero';
 import { Charts } from './components/Charts';
 import { Picture } from './components/Picture';
 import { Forecast } from './components/Forecast';
+import { Device } from './components/Device';
 import { Alerts } from './components/Alerts';
 import { Air, MoonCard, Radar, River, SunCard, Tides, Wind } from './components/Around';
 import { ago } from './format';
@@ -14,6 +15,7 @@ const TABS = [
   { id: 'now', label: 'Now', icon: 'gauge' },
   { id: 'forecast', label: 'Forecast', icon: 'cloud-rain' },
   { id: 'around', label: 'Around', icon: 'compass' },
+  { id: 'device', label: 'Station', icon: 'antenna-bars-5' },
 ] as const;
 
 export function App() {
@@ -44,10 +46,11 @@ export function App() {
       <Sky kind={conditions?.kind} isDay={conditions?.is_day} />
       <header className="topbar">
         <h1>Weather Station</h1>
-        <span className={`pill ${live ? 'live' : s.stale ? 'stale' : ''}`}>
+        <a className={`pill ${live ? 'live' : s.stale ? 'stale' : ''}`} href="#device" title="Station status"
+          onClick={e => { e.preventDefault(); document.getElementById('device')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>
           <i className="dot" />
           {s.stale ? `Offline · ${ago(s.current.current.at, s.now)}` : s.connected ? 'Live' : 'Reconnecting…'}
-        </span>
+        </a>
         <a className="link" href="/rain">Rain details <i className="ti ti-arrow-right" /></a>
       </header>
 
@@ -75,6 +78,8 @@ export function App() {
             <River o={s.outlook} /><Tides o={s.outlook} /><Radar o={s.outlook} />
           </div>
         )}
+
+        <div id="device" className="stack"><Device health={s.health} now={s.now} /></div>
 
         <p className="footnote">
           <strong>MEASURED</strong> is your station. <strong>MODEL</strong> and <strong>FORECAST</strong> are from{' '}
