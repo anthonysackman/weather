@@ -22,9 +22,10 @@ rain_bp = Blueprint("rain", url_prefix="")
 MAX_TOTAL_TIPS = 10_000_000
 MAX_MM_PER_TIP = 10
 
-# The station uploads every few seconds for the live dashboard, but history only
-# needs a row every five minutes (rain tips are always saved straight away)
-HISTORY_SECONDS = 290
+# History needs a row about every five minutes (a change in the rain count is
+# always saved). Kept under five minutes so that a station reporting on that
+# schedule never has a reading skipped for arriving a little early
+HISTORY_SECONDS = 240
 
 # Optional sensor values and the ranges the chip can actually measure
 SENSOR_LIMITS = {

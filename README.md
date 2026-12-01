@@ -209,8 +209,10 @@ The upload above also accepts optional `temperature_c`, `humidity` and
 `GET /api/station/history?range=24h|7d|30d|1y`.
 
 The dashboard updates live over Server-Sent Events (`GET /api/station/stream`).
-The station uploads every 15 seconds; history keeps one row per five minutes,
-plus every change in the rain count.
+The solar powered station sleeps between reports and uploads every 5 minutes, so
+rain shows up with its next report. History keeps at most one row per four
+minutes, plus every change in the rain count. A station silent for 15 minutes is
+shown as offline.
 
 `GET /api/station/outlook` adds the 7 day forecast (Open-Meteo), official alerts
 and radar (US National Weather Service), air quality, tides, the sun and moon and a river

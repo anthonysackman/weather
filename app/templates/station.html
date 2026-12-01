@@ -287,8 +287,8 @@
     };
     // Which condition to show when three hours are combined
     const WEIGHT = { clear: 0, partly: 1, cloudy: 2, fog: 3, drizzle: 4, rain: 5, snow: 6, storm: 7 };
-    // The station uploads every 15 seconds, so a minute of silence means trouble
-    const QUIET_MS = 60 * 1000;
+    // The station reports every 5 minutes, so after 7 one is running late
+    const QUIET_MS = 7 * 60 * 1000;
     // Readings older than this are marked as out of date (matches the server)
     const STALE_MS = 15 * 60 * 1000;
     // Forecasts and alerts are refreshed even if the station goes quiet
