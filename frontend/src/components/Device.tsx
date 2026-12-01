@@ -25,23 +25,23 @@ export function Device({ health, now }: { health: DeviceHealth | null; now: numb
     <div className="devicegrid">
       <section className="card devstate">
         <header className="tagrow">
-          <h3><i className="ti ti-antenna-bars-5" aria-hidden="true" /> Station status</h3>
+          <h3><i className="ti ti-antenna-bars-5" aria-hidden="true" /> Is it reporting?</h3>
           <span className={`pill ${state === 'on_time' ? 'live' : 'stale'}`}><i className="dot" />{LABEL[state]}</span>
         </header>
         <dl className="facts">
           <div><dt>Last reading</dt><dd>{timeOf(health.last_at)} <small>{span(age)} ago</small></dd></div>
           <div>
-            <dt>{due >= 0 ? 'Next expected' : 'Was expected'}</dt>
+            <dt>{due >= 0 ? 'Next report due' : 'Report was due'}</dt>
             <dd>{timeOf(health.next_expected_at)} <small>{due >= 0 ? `in ${span(due)}` : `${span(-due)} overdue`}</small></dd>
           </div>
-          <div><dt>Reports every</dt><dd>{span(expected)} <small>average {span(health.average_seconds)}</small></dd></div>
-          <div><dt>Longest gap, 24 h</dt><dd>{span(health.longest_gap_seconds)}</dd></div>
+          <div><dt>Reports every</dt><dd>{span(expected)} <small>typically every {span(health.average_seconds)}</small></dd></div>
+          <div><dt>Longest gap, last 24 h</dt><dd>{span(health.longest_gap_seconds)}</dd></div>
         </dl>
-        <p className="muted small">Late after {span(lateAfter)} with no reading, offline after {span(offlineAfter)}.</p>
+        <p className="muted small">Shows Late after {span(lateAfter)} without a reading, Offline after {span(offlineAfter)}.</p>
       </section>
 
       <section className="card">
-        <header className="tagrow"><h3><i className="ti ti-heartbeat" aria-hidden="true" /> Reliability</h3></header>
+        <header className="tagrow"><h3><i className="ti ti-heartbeat" aria-hidden="true" /> How often it reports</h3></header>
         <dl className="facts">
           <div><dt>Last 24 hours</dt><dd>{fmt(health.day?.percent, 0, '%')} <small>{health.day?.received} of {health.day?.expected}</small></dd></div>
           <div><dt>Last 7 days</dt><dd>{fmt(health.week?.percent, 0, '%')} <small>{health.week?.received} of {health.week?.expected}</small></dd></div>
@@ -53,11 +53,11 @@ export function Device({ health, now }: { health: DeviceHealth | null; now: numb
               className={h.count >= 10 ? 'ok' : h.count > 0 ? 'some' : 'none'} />
           ))}
         </div>
-        <p className="muted small">Readings per hour, oldest to newest. A full hour is about {Math.round(3600 / expected)}.</p>
+        <p className="muted small">Each bar is one hour, oldest on the left. A full hour is about {Math.round(3600 / expected)}.</p>
       </section>
 
       <section className="card">
-        <header className="tagrow"><h3><i className="ti ti-plug-connected-x" aria-hidden="true" /> Missed time</h3></header>
+        <header className="tagrow"><h3><i className="ti ti-plug-connected-x" aria-hidden="true" /> Gaps over 10 minutes</h3></header>
         {health.outages && health.outages.length ? (
           <ul className="outages">
             {health.outages.map(o => (
@@ -67,7 +67,7 @@ export function Device({ health, now }: { health: DeviceHealth | null; now: numb
               </li>
             ))}
           </ul>
-        ) : <p className="muted">No gaps over 10 minutes in the last 24 hours.</p>}
+        ) : <p className="muted">No gaps in the last 24 hours.</p>}
       </section>
 
       <section className="card recentlog">

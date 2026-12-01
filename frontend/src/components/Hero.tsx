@@ -35,7 +35,7 @@ export function Hero({ current, outlook, day, stale, connected, now, metric, onM
         : 'inHg · trend after 3 h',
       warn: insights.pressure_trend === 'falling fast',
     },
-    { key: 'rain', label: 'Rain today', value: fmt(today.rain, 2, ' in'), sub: `${fmt(insights.rain_last_hour, 2, ' in')} in the last hour` },
+    { key: 'rain', label: 'Rain today', value: fmt(today.rain, 2, ' in'), sub: `Past hour: ${fmt(insights.rain_last_hour, 2, ' in')}` },
   ];
   const diff = insights.rain_year_difference;
 
@@ -43,8 +43,8 @@ export function Hero({ current, outlook, day, stale, connected, now, metric, onM
     <section className="hero card" aria-label="Measured at your station">
       <div className="herodial">
         <header className="tagrow">
-          <span className="tag station"><i className={`dot ${live ? 'live' : ''}`} />YOUR STATION</span>
-          <span className="muted">{stale ? (c.at ? `Offline · ${ago(c.at, now)}` : 'No readings yet') : ago(c.at, now)}</span>
+          <span className="tag station"><i className={`dot ${live ? 'live' : ''}`} />MEASURED</span>
+          <span className="muted">{stale ? (c.at ? `Station offline · last heard ${ago(c.at, now)}` : 'No readings yet') : `Your station · ${ago(c.at, now)}`}</span>
         </header>
         <button className={`dialbox ${metric === 'temperature' ? 'on' : ''}`} onClick={() => onMetric('temperature')}
           aria-label="Focus the temperature chart">

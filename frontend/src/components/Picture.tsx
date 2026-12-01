@@ -56,8 +56,9 @@ export function Picture({ current, outlook, stale }: Props) {
           <svg viewBox={`0 0 ${hours.length * 8} 34`} className="rainbars" preserveAspectRatio="none" aria-hidden="true">
             {hours.map((h, i) => <rect key={h.time} x={i * 8 + 1} y={34 - (h.chance ?? 0) * 0.32} width="6" height={Math.max(1.5, (h.chance ?? 0) * 0.32)} rx="2" fill="#6ea8ff" opacity={(h.chance ?? 0) ? 0.9 : 0.3} />)}
           </svg>
-          <span className="sub">{rainLine}{known(f.daily[0]?.precipitation) && ` · ${fmt(f.daily[0].precipitation, 2, ' in')} expected today`}</span>
-          <span className="sub">Measured so far today: <strong>{fmt(today.rain, 2, ' in')}</strong> <Tag s="MEASURED" /></span>
+          <span className="sub">{rainLine}</span>
+          {known(f.daily[0]?.precipitation) && <span className="sub">Model's total for all of today: {fmt(f.daily[0].precipitation, 2, ' in')}</span>}
+          <span className="sub">Your gauge so far today: <strong>{fmt(today.rain, 2, ' in')}</strong> <Tag s="MEASURED" /></span>
         </div>
 
         <div className="chip2">
@@ -96,10 +97,10 @@ export function Picture({ current, outlook, stale }: Props) {
           <span className="label"><Icon name="scale" /> Model check <Tag s="MODEL" /></span>
           {bias ? (
             <>
-              <span className="big2">{Math.abs(bias.degrees) < 0.8 ? 'On target' : `Running ${Math.abs(bias.degrees).toFixed(1)}° ${bias.degrees > 0 ? 'warm' : 'cool'}`}</span>
-              <span className="sub">Against your station over {bias.hours} hours of the last day. Shift the model's numbers by about {(-bias.degrees).toFixed(1)}° to match your hill.</span>
+              <span className="big2">{Math.abs(bias.degrees) < 0.8 ? 'On target' : `Model runs ${Math.abs(bias.degrees).toFixed(1)}° ${bias.degrees > 0 ? 'warm' : 'cool'}`}</span>
+              <span className="sub">Compared with your station over the last {bias.hours} hours. {bias.degrees < 0 ? 'Add' : 'Subtract'} about {Math.abs(bias.degrees).toFixed(1)}° from the model's temperatures to match your readings.</span>
             </>
-          ) : <span className="sub">Needs 6 hours of readings in the last day to compare.</span>}
+          ) : <span className="sub">Needs at least 6 hours of readings from the last day to compare with the model.</span>}
         </div>
       </div>
     </section>

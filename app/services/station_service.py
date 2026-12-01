@@ -568,7 +568,7 @@ def device_health(rows: List[dict], now: datetime) -> dict:
         "first_at": times[0].isoformat(),
         "day": window(24),
         "week": window(24 * 7),
-        "average_seconds": int(sum(steps) / len(steps)) if steps else None,
+        "average_seconds": int(sorted(steps)[len(steps) // 2]) if steps else None,  # the typical gap, not skewed by outages
         "longest_gap_seconds": int(max(steps)) if steps else None,
         "outages": outages[:12],
         "hourly": [{"hour": k, "count": v} for k, v in counts.items()],
