@@ -319,20 +319,50 @@ class StationReport:
                 seen[index] = True
             previous = when
 
+        def blend(source: dict, when: datetime, metric: str) -> Optional[float]:
+            """Hourly values are blended linearly to a time between hours."""
+            floor = when.replace(minute=0, second=0, microsecond=0)
+            a = source.get(hour_key(floor), {}).get(metric)
+            b = source.get(hour_key(floor + timedelta(hours=1)), {}).get(metric)
+            if a is None or b is None:
+                return a if a is not None else b
+            return a + (b - a) * (when - floor).total_seconds() / 3600
+
+        def hourly_rain(source: dict, when: datetime) -> Optional[float]:
+            """Hourly rain spread evenly over the buckets in that hour."""
+            value = source.get(hour_key(when))
+            return None if value is None else value * step / 60
+
         points = []
         for i in range(count):
             when = datetime.fromtimestamp(start + i * step_seconds, timezone.utc)
+            before = datetime.combine(
+                same_day_last_year(when.date()), when.timetz()
+            )
             point = {"time": when.isoformat()}
             for metric in METRICS:
+                last = blend(self.station, before, metric)
+                if last is None:
+                    last = blend(self.model, before, metric)
                 point[metric] = {
                     "station": rounded(mean(sums[i][metric])),
-                    "estimate": None,
-                    "last_year": None,
+                    "estimate": rounded(blend(self.model, when, metric)),
+                    "last_year": rounded(last),
                 }
+            last_rain = hourly_rain(self.gauge_hours, before)
+            if last_rain is None:
+                last_rain = hourly_rain(
+                    {k: v.get("rain") for k, v in self.model.items()}, before
+                )
             point["rain"] = {
                 "station": rounded(rain[i], 3) if seen[i] else None,
-                "estimate": None,
-                "last_year": None,
+                "estimate": rounded(
+                    hourly_rain(
+                        {k: v.get("rain") for k, v in self.model.items()}, when
+                    ),
+                    3,
+                ),
+                "last_year": rounded(last_rain, 3),
             }
             points.append(point)
         return {
