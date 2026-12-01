@@ -18,6 +18,7 @@ from app.services.rain_service import get_zone
 from app.services.station_service import (
     HISTORY_DAYS,
     RANGES,
+    SHORT_RANGES,
     StationReport,
     get_model_hours,
 )
@@ -95,14 +96,32 @@ async def station_outlook(request: Request):
 async def station_history(request: Request):
     """Temperature, humidity, pressure and rain over a chosen range."""
     name = request.args.get("range", "24h")
-    if name not in RANGES:
+    allowed = [*SHORT_RANGES, *RANGES]
+    if name not in allowed:
         return json(
-            {"success": False, "error": f"range must be one of {', '.join(RANGES)}"},
+            {"success": False, "error": f"range must be one of {', '.join(allowed)}"},
             status=400,
         )
     report, _ = await build_station()
     if not report:
         return json({"success": True, "configured": False})
+    if name in SHORT_RANGES:
+        device_id = await db.get_rain_device_id()
+        # One extra step so the first bucket is complete
+        minutes, step = SHORT_RANGES[name]
+        since = (report.now - timedelta(minutes=minutes + step)).replace(tzinfo=None)
+        stamp = since.isoformat(timespec="seconds")
+        return json(
+            {
+                "success": True,
+                "configured": True,
+                **report.recent(
+                    name,
+                    await db.get_sensor_since(device_id, stamp),
+                    await db.get_rain_since(device_id, stamp),
+                ),
+            }
+        )
     return json({"success": True, "configured": True, **report.history(name)})
 
 
@@ -134,9 +153,13 @@ async def station_stream(request: Request):
 
 @station_bp.get("/station")
 async def station_page(request: Request):
-    """Serve the public dashboard."""
-    template_path = os.path.join(
-        os.path.dirname(os.path.dirname(__file__)), "templates", "station.html"
+    """Serve the public dashboard: the built app, or the old page if not built."""
+    app_dir = os.path.dirname(os.path.dirname(__file__))
+    built = os.path.join(app_dir, "static", "station", "index.html")
+    template_path = (
+        built
+        if os.path.exists(built)
+        else os.path.join(app_dir, "templates", "station.html")
     )
     with open(template_path, "r", encoding="utf-8") as f:
         return html(f.read())
