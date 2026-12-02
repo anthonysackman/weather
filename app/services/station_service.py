@@ -491,10 +491,12 @@ LATE_SECONDS = 450  # 1.5 intervals: one missed report
 OUTAGE_SECONDS = 600  # A gap this long is listed as an outage
 
 
-def device_health(rows: List[dict], now: datetime) -> dict:
+def device_health(rows: List[dict], now: datetime, rain_log: Optional[List[tuple]] = None) -> dict:
     """
     How the station itself is doing, from when its readings arrived.
     `rows` are sensor readings from the last 7 days, oldest first.
+    `rain_log` is the gauge's (received_at, new_tips, total_tips) uploads
+    over the same days, so each reading can show the tips it carried.
     """
     times = [parse_utc(r["received_at"]) for r in rows]
     if not times:
@@ -545,10 +547,25 @@ def device_health(rows: List[dict], now: datetime) -> dict:
         if key in counts:
             counts[key] += 1
 
+    # Tips carried by each reading: those uploaded after the previous reading
+    # up to and including this one. Both are saved with the same timestamp.
+    log = [(parse_utc(at), new, total) for at, new, total in (rain_log or [])]
+
+    def tips_between(start: Optional[datetime], end: datetime) -> int:
+        return sum(new for at, new, _ in log if (start is None or at > start) and at <= end)
+
+    def counter_at(end: datetime) -> Optional[int]:
+        seen = [total for at, _, total in log if at <= end]
+        return seen[-1] if seen else None
+
+    day_tips = sum(new for at, new, _ in log if at >= day_start)
+
     recent = []
     for i in range(len(rows) - 1, max(len(rows) - 13, -1), -1):
         row = rows[i]
         recent.append({
+            "tips": tips_between(times[i - 1] if i else None, times[i]) if rain_log is not None else None,
+            "counter": counter_at(times[i]),
             "at": times[i].isoformat(),
             "gap_seconds": int((times[i] - times[i - 1]).total_seconds()) if i else None,
             "temperature": rounded(fahrenheit(row["temperature_c"]), 1),
@@ -568,6 +585,7 @@ def device_health(rows: List[dict], now: datetime) -> dict:
         "first_at": times[0].isoformat(),
         "day": window(24),
         "week": window(24 * 7),
+        "tips_24h": day_tips if rain_log is not None else None,
         "average_seconds": int(sorted(steps)[len(steps) // 2]) if steps else None,  # the typical gap, not skewed by outages
         "longest_gap_seconds": int(max(steps)) if steps else None,
         "outages": outages[:12],

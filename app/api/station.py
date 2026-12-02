@@ -139,7 +139,8 @@ async def station_health(request: Request):
     now = datetime.now(timezone.utc)
     since = (now - timedelta(days=7)).replace(tzinfo=None)
     rows = await db.get_sensor_since(device_id, since.isoformat(timespec="seconds"))
-    return json({"success": True, "configured": True, **device_health(rows, now)})
+    rain_log = await db.get_rain_log_since(device_id, since.isoformat(timespec="seconds"))
+    return json({"success": True, "configured": True, **device_health(rows, now, rain_log)})
 
 
 @station_bp.get("/api/station/stream")

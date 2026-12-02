@@ -75,8 +75,8 @@ export interface DeviceHealth {
   last_at?: string; age_seconds?: number; next_expected_at?: string; overdue_seconds?: number; first_at?: string;
   day?: { received: number; expected: number; percent: number };
   week?: { received: number; expected: number; percent: number };
-  average_seconds?: number | null; longest_gap_seconds?: number | null;
+  tips_24h?: number | null; average_seconds?: number | null; longest_gap_seconds?: number | null;
   outages?: { start: string; end: string | null; seconds: number; ongoing: boolean }[];
   hourly?: { hour: string; count: number }[];
-  recent?: { at: string; gap_seconds: number | null; temperature: number | null; humidity: number | null; pressure: number | null }[];
+  recent?: { at: string; tips: number | null; counter: number | null; gap_seconds: number | null; temperature: number | null; humidity: number | null; pressure: number | null }[];
 }

@@ -35,6 +35,7 @@ export function Device({ health, now }: { health: DeviceHealth | null; now: numb
             <dd>{timeOf(health.next_expected_at)} <small>{due >= 0 ? `in ${span(due)}` : `${span(-due)} overdue`}</small></dd>
           </div>
           <div><dt>Reports every</dt><dd>{span(expected)} <small>typically every {span(health.average_seconds)}</small></dd></div>
+          <div><dt>Rain tips, last 24 h</dt><dd>{health.tips_24h ?? '—'} <small>sent by the gauge</small></dd></div>
           <div><dt>Longest gap, last 24 h</dt><dd>{span(health.longest_gap_seconds)}</dd></div>
         </dl>
         <p className="muted small">Shows Late after {span(lateAfter)} without a reading, Offline after {span(offlineAfter)}.</p>
@@ -73,12 +74,12 @@ export function Device({ health, now }: { health: DeviceHealth | null; now: numb
       <section className="card recentlog">
         <header className="tagrow"><h3><i className="ti ti-list-details" aria-hidden="true" /> Recent readings</h3></header>
         <table>
-          <thead><tr><th>Time</th><th>Since last</th><th>Temp</th><th>Humidity</th><th>Pressure</th></tr></thead>
+          <thead><tr><th>Time</th><th>Since last</th><th>Rain tips</th><th>Gauge count</th><th>Temp</th><th>Humidity</th><th>Pressure</th></tr></thead>
           <tbody>
             {(health.recent ?? []).map(r => (
               <tr key={r.at} className={r.gap_seconds && r.gap_seconds > 600 ? 'gap' : ''}>
                 <td>{timeOf(r.at)}</td><td>{r.gap_seconds === null ? '—' : span(r.gap_seconds)}</td>
-                <td>{fmt(r.temperature, 1, '°')}</td><td>{fmt(r.humidity, 0, '%')}</td><td>{fmt(r.pressure, 2)}</td>
+                <td className={r.tips ? 'tips' : ''}>{r.tips ?? '—'}</td><td>{r.counter ?? '—'}</td><td>{fmt(r.temperature, 1, '°')}</td><td>{fmt(r.humidity, 0, '%')}</td><td>{fmt(r.pressure, 2)}</td>
               </tr>
             ))}
           </tbody>

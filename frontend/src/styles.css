@@ -224,3 +224,4 @@ a.pill { text-decoration: none; cursor: pointer; }
 .uvbars { display: flex; align-items: flex-end; gap: 3px; height: 40px; margin-top: 10px; }
 .uvbars i { flex: 1; border-radius: 3px; background: #ffcc4d; opacity: .85; }
 @media (min-width: 1000px) { .fullrow { grid-column: 1 / -1; } }
+.recentlog td.tips { color: var(--station); font-weight: 650; }
