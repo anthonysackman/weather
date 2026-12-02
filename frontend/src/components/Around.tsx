@@ -1,5 +1,5 @@
 import { area, line, curveMonotoneX } from 'd3-shape';
-import type { Outlook, TideEvent } from '../types';
+import type { Current, Outlook, TideEvent } from '../types';
 import { cap, dayTime, fmt, known, timeOf } from '../format';
 
 const Icon = ({ name }: { name: string }) => <i className={`ti ti-${name}`} aria-hidden="true" />;
@@ -77,6 +77,77 @@ export function UV({ o }: { o: Outlook }) {
           {hours.map(h => <i key={h.time} title={`${timeOf(h.time)}: ${h.uv.toFixed(1)}`} style={{ height: `${Math.max(8, (h.uv / top) * 100)}%` }} />)}
         </div>
       )}
+    </section>
+  );
+}
+
+const feet = (v: number) => `${Math.round(v).toLocaleString()} ft`;
+
+// How high cloud forms over you: about 228 ft for every degree F that the
+// temperature sits above the dew point
+export function CloudBase({ c, stale }: { c: Current; stale: boolean }) {
+  const t = c.current.temperature, dew = c.insights.dew_point;
+  if (stale || !known(t) || !known(dew)) return null;
+  const gap = Math.max(0, t - dew);
+  const base = gap * 228;
+  const fog = gap <= 1.5 ? 'Fog or mist is likely' : gap <= 4 ? 'Fog possible on a calm night' : 'Fog unlikely';
+  return (
+    <section className="card around">
+      <header className="tagrow"><h3><Icon name="cloud" /> Cloud base</h3><Source>CALCULATED</Source></header>
+      <div className="value">{gap <= 1 ? 'At the ground' : feet(base)} <small>{gap <= 1 ? 'in cloud' : 'above you'}</small></div>
+      <div className="muted">{fog} · {gap.toFixed(1)}° above the dew point</div>
+    </section>
+  );
+}
+
+export function SnowLine({ o }: { o: Outlook }) {
+  const g = o.ground;
+  if (!g || !known(g.freezing_level)) return null;
+  const snowing = (g.snowfall_24h ?? 0) > 0;
+  const onGround = (g.snow_depth ?? 0) > 0;
+  return (
+    <section className="card around">
+      <header className="tagrow"><h3><Icon name="snowflake" /> Freezing level</h3><Source>MODEL</Source></header>
+      <div className="value">{feet(g.freezing_level)} <small>now</small></div>
+      <div className="muted">
+        Next 24 h: {known(g.freezing_low) && known(g.freezing_high) ? `${feet(g.freezing_low)} to ${feet(g.freezing_high)}` : '—'}
+        {' · '}{snowing ? `${fmt(g.snowfall_24h, 1)} in of snow expected` : 'no snow expected'}
+        {onGround ? ` · ${fmt(g.snow_depth, 1)} in on the ground` : ''}
+      </div>
+    </section>
+  );
+}
+
+export function Soil({ o }: { o: Outlook }) {
+  const g = o.ground;
+  if (!g || !known(g.soil_temperature)) return null;
+  return (
+    <section className="card around">
+      <header className="tagrow"><h3><Icon name="plant" /> Soil</h3><Source>MODEL</Source></header>
+      <div className="value">{fmt(g.soil_temperature, 0, '°')} <small>surface</small></div>
+      <div className="muted">Moisture {fmt(g.soil_moisture, 0, '%')} · top inch of ground, modelled</div>
+    </section>
+  );
+}
+
+// Kp: how disturbed Earth's magnetic field is. This far south it takes a storm.
+const kpLabel = (kp: number) => (kp >= 7 ? 'Strong storm' : kp >= 5 ? 'Storm' : kp >= 4 ? 'Active' : 'Quiet');
+
+export function Aurora({ o }: { o: Outlook }) {
+  const a = o.aurora;
+  if (!a || !known(a.now)) return null;
+  const peak = a.max_24h ?? a.now;
+  const verdict = peak >= 7 ? 'A strong show is possible on a clear night'
+    : peak >= 5 ? 'Worth a look north on a clear, dark night'
+    : 'Unlikely here unless Kp reaches about 5';
+  return (
+    <section className="card around">
+      <header className="tagrow"><h3><Icon name="sparkles" /> Aurora</h3><Source>NOAA</Source></header>
+      <div className="value">Kp {fmt(a.now, 1)} <small>{kpLabel(a.now)}</small></div>
+      <div className="muted">
+        {verdict}
+        {known(a.max_24h) && a.max_at && peak > a.now ? ` · up to Kp ${fmt(a.max_24h, 1)} around ${timeOf(a.max_at)}` : ''}
+      </div>
     </section>
   );
 }

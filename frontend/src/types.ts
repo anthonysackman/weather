@@ -53,6 +53,14 @@ export interface Outlook {
     change?: number; tomorrow_sunrise?: string; golden_evening_start?: string; noon_altitude?: number;
   } | null;
   radar?: string | null;
+  ground?: Ground | null;
+  aurora?: { now: number | null; max_24h: number | null; max_at: string | null } | null;
+}
+
+export interface Ground {
+  freezing_level?: number | null; freezing_low?: number | null; freezing_high?: number | null;
+  snowfall_24h?: number | null; snow_depth?: number | null;
+  soil_temperature?: number | null; soil_moisture?: number | null;
 }
 
 export interface Point {

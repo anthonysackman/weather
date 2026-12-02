@@ -146,6 +146,87 @@ async def fetch_forecast(lat: float, lon: float, tz_name: str) -> dict:
     }
 
 
+# Ground and sky extras ride on their own request, so a field Open-Meteo
+# changes can never break the main forecast
+async def fetch_ground(lat: float, lon: float, tz_name: str) -> dict:
+    data = await get_json(
+        FORECAST_URL,
+        {
+            "latitude": f"{lat:.4f}",
+            "longitude": f"{lon:.4f}",
+            "timezone": tz_name,
+            "temperature_unit": "fahrenheit",
+            "precipitation_unit": "inch",
+            "forecast_days": 3,
+            "hourly": "freezing_level_height,snowfall,snow_depth,"
+            "soil_temperature_0cm,soil_moisture_0_to_1cm",
+        },
+    )
+    return {"units": data.get("hourly_units", {}), "hourly": rows(data["hourly"])}
+
+
+def shape_ground(ground: dict, local_now: datetime) -> dict:
+    """Freezing level, snow and soil, in feet, inches, degrees F and percent."""
+    units = ground["units"]
+    start = local_now.strftime("%Y-%m-%dT%H:00")
+    hours = [h for h in ground["hourly"] if h["time"] >= start][:24]
+    if not hours:
+        return {}
+
+    def feet(v):
+        return None if v is None else v * (3.28084 if units.get("freezing_level_height") == "m" else 1)
+
+    def snow_inches(v):
+        if v is None:
+            return None
+        return v * {"m": 39.3701, "ft": 12}.get(units.get("snow_depth"), 1)
+
+    def snowfall_inches(v):
+        return None if v is None else (v / 2.54 if units.get("snowfall") == "cm" else v)
+
+    def degrees_f(v):
+        return None if v is None else (v * 9 / 5 + 32 if units.get("soil_temperature_0cm") == "°C" else v)
+
+    levels = [feet(h["freezing_level_height"]) for h in hours if h["freezing_level_height"] is not None]
+    now = hours[0]
+    moisture = now["soil_moisture_0_to_1cm"]
+    return {
+        "freezing_level": round(levels[0]) if levels else None,
+        "freezing_low": round(min(levels)) if levels else None,
+        "freezing_high": round(max(levels)) if levels else None,
+        "snowfall_24h": round(sum(snowfall_inches(h["snowfall"]) or 0 for h in hours), 1),
+        "snow_depth": None if now["snow_depth"] is None else round(snow_inches(now["snow_depth"]), 1),
+        "soil_temperature": None if now["soil_temperature_0cm"] is None else round(degrees_f(now["soil_temperature_0cm"])),
+        "soil_moisture": None if moisture is None else round(moisture * 100),
+    }
+
+
+KP_URL = "https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json"
+
+
+async def fetch_kp() -> list:
+    return await get_json(KP_URL)
+
+
+def shape_kp(kp: list, now: datetime) -> dict:
+    """Planetary Kp now and the highest forecast in the next 24 hours (UTC times)."""
+    stamp = now.replace(tzinfo=None)
+    rows_ = [
+        (datetime.fromisoformat(r["time_tag"]), float(r["kp"]))
+        for r in kp
+        if r.get("kp") is not None
+    ]
+    # Each value covers the 3 hours that start at its time
+    current = [kp_ for t, kp_ in rows_ if t <= stamp < t + timedelta(hours=3)]
+    ahead = [(t, kp_) for t, kp_ in rows_ if stamp <= t < stamp + timedelta(hours=24)]
+    peak = max(ahead, key=lambda r: r[1], default=None)
+    return {
+        "now": current[0] if current else None,
+        "max_24h": peak[1] if peak else None,
+        "max_at": peak[0].replace(tzinfo=timezone.utc).isoformat() if peak else None,
+    }
+
+
 def next_hours(forecast: dict, local_now: datetime, count: int = 24) -> list:
     start = local_now.strftime("%Y-%m-%dT%H:00")
     return [h for h in forecast["hourly"] if h["time"] >= start][:count]
@@ -531,7 +612,7 @@ async def build_outlook(lat: float, lon: float, zone: ZoneInfo) -> dict:
         return None
 
     # (name, seconds to reuse, seconds an old copy stays good enough, fetch)
-    forecast, alerts, air, radar, river, tides = await asyncio.gather(
+    forecast, alerts, air, radar, river, tides, ground, kp = await asyncio.gather(
         cached(("forecast", here), 900, 3 * 3600, lambda: fetch_forecast(lat, lon, zone.key)),
         cached(("alerts", here), 180, 900, lambda: fetch_alerts(lat, lon)),
         cached(("air", here), 1800, 6 * 3600, lambda: fetch_air(lat, lon, zone.key)),
@@ -540,6 +621,8 @@ async def build_outlook(lat: float, lon: float, zone: ZoneInfo) -> dict:
         if gauge.isalnum()
         else nothing(),
         tides_for(lat, lon),
+        cached(("ground", here), 900, 3 * 3600, lambda: fetch_ground(lat, lon, zone.key)),
+        cached(("kp",), 1800, 6 * 3600, fetch_kp),
     )
 
     now = datetime.now(timezone.utc)
@@ -560,6 +643,8 @@ async def build_outlook(lat: float, lon: float, zone: ZoneInfo) -> dict:
         # None means alerts could not be checked, which differs from no alerts
         "alerts": None if alerts is None else safely("alert", lambda: shape_alerts(alerts, now)),
         "air": air,
+        "ground": safely("ground", lambda: shape_ground(ground, now.astimezone(zone).replace(tzinfo=None))) if ground else None,
+        "aurora": safely("aurora", lambda: shape_kp(kp, now)) if kp else None,
         "sun": safely("sun", lambda: sun(now, lat, lon, zone)),
         "moon": safely("moon", lambda: moon(now, lat, lon)),
         "radar": RADAR_URL.format(radar) if radar else None,

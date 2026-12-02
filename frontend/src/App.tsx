@@ -8,7 +8,7 @@ import { Picture } from './components/Picture';
 import { Forecast } from './components/Forecast';
 import { Device } from './components/Device';
 import { Alerts } from './components/Alerts';
-import { Air, MoonCard, Radar, River, SunCard, Tides, UV, Wind } from './components/Around';
+import { Air, Aurora, CloudBase, MoonCard, Radar, River, SnowLine, Soil, SunCard, Tides, UV, Wind } from './components/Around';
 import { ago } from './format';
 
 const TABS = [
@@ -74,7 +74,9 @@ export function App() {
 
         {s.outlook && (
           <div id="around" className="aroundgrid">
-            <Wind o={s.outlook} /><Air o={s.outlook} /><UV o={s.outlook} /><SunCard o={s.outlook} /><MoonCard o={s.outlook} />
+            <Wind o={s.outlook} /><Air o={s.outlook} /><UV o={s.outlook} /><SunCard o={s.outlook} />
+            <CloudBase c={s.current} stale={s.stale} /><SnowLine o={s.outlook} /><Soil o={s.outlook} /><Aurora o={s.outlook} />
+            <MoonCard o={s.outlook} />
             <River o={s.outlook} /><Tides o={s.outlook} /><Radar o={s.outlook} />
           </div>
         )}
