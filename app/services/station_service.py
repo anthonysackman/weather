@@ -67,24 +67,27 @@ async def get_model_hours(
     if cached and cached["today"] == today and now < cached["expires"]:
         return cached["data"]
 
-    params = {
-        "latitude": f"{lat:.4f}",
-        "longitude": f"{lon:.4f}",
-        "start_date": (today - timedelta(days=HISTORY_DAYS)).isoformat(),
-        # Hours are requested in UTC, so ask through today's UTC date
-        "end_date": datetime.now(timezone.utc).date().isoformat(),
-        "hourly": "temperature_2m,relative_humidity_2m,surface_pressure,rain",
-        "temperature_unit": "fahrenheit",
-        "precipitation_unit": "inch",
-        "timezone": "GMT",
-    }
+    end = datetime.now(timezone.utc).date()
+    start = today - timedelta(days=HISTORY_DAYS)
 
-    try:
-        async with httpx.AsyncClient(timeout=30) as client:
-            response = await client.get(ARCHIVE_URL, params=params)
-            response.raise_for_status()
-            hourly = response.json()["hourly"]
-        data = {
+    async def fetch_span(client, first: date, last: date) -> dict:
+        response = await client.get(
+            ARCHIVE_URL,
+            params={
+                "latitude": f"{lat:.4f}",
+                "longitude": f"{lon:.4f}",
+                "start_date": first.isoformat(),
+                "end_date": last.isoformat(),
+                "hourly": "temperature_2m,relative_humidity_2m,surface_pressure,rain",
+                "temperature_unit": "fahrenheit",
+                "precipitation_unit": "inch",
+                # Hours are requested in UTC, so ask through today's UTC date
+                "timezone": "GMT",
+            },
+        )
+        response.raise_for_status()
+        hourly = response.json()["hourly"]
+        return {
             stamp[:13]: {
                 "temperature": temperature,
                 "humidity": humidity,
@@ -99,11 +102,31 @@ async def get_model_hours(
                 hourly["rain"],
             )
         }
-        expires = now + CACHE_SECONDS
-    except Exception as e:
-        logger.error(f"Open-Meteo hourly request failed: {e}")
-        data = cached["data"] if cached else None  # Fall back to older data
-        expires = now + RETRY_SECONDS
+
+    # One two-year request is heavy enough that Open-Meteo sometimes answers
+    # 502, so ask in pieces, newest first, and keep whatever arrives.
+    spans = []
+    last = end
+    while last >= start:
+        first = max(start, last - timedelta(days=89))
+        spans.append((first, last))
+        last = first - timedelta(days=1)
+
+    data: Dict[str, dict] = dict(cached["data"]) if cached and cached["data"] else {}
+    failed = 0
+    async with httpx.AsyncClient(timeout=30) as client:
+        for first, last in spans:
+            for attempt in range(2):
+                try:
+                    data.update(await fetch_span(client, first, last))
+                    break
+                except Exception as e:
+                    if attempt:
+                        failed += 1
+                        logger.error(f"Open-Meteo hourly request {first}..{last} failed: {e}")
+    data = data or None
+    # Retry soon if any piece is missing; otherwise settle into the normal cache
+    expires = now + (max(RETRY_SECONDS, 300) if failed else CACHE_SECONDS)
 
     _cache[key] = {"today": today, "expires": expires, "data": data}
     return data
