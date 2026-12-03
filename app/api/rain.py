@@ -1,7 +1,9 @@
 """Rain gauge upload, public rain data and the rain page."""
 
+import json as jsonlib
 import logging
 import os
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
@@ -33,6 +35,40 @@ SENSOR_LIMITS = {
     "humidity": (0, 100),
     "pressure_hpa": (300, 1100),
 }
+
+
+DEFAULT_INTERVAL = 60  # seconds between a sensor's reports
+DEFAULT_SLOT_SECONDS = 5  # length of each sensor's slot within the interval
+
+
+def timing_for(device, sensor_id: Optional[int]) -> dict:
+    """
+    The clock and schedule the indoor receiver hands to the sensors. Settings
+    live in the device's display_settings JSON, for example
+    {"timing": {"interval": 60, "slot_seconds": 5, "slots": {"1": 5, "2": 10}}}.
+    A sensor with no listed slot gets sensor_id * slot_seconds into the interval,
+    so sensor 1 reports at :05, sensor 2 at :10 and so on.
+    """
+    try:
+        timing = (jsonlib.loads(device.display_settings or "{}") or {}).get("timing") or {}
+    except (ValueError, AttributeError):
+        timing = {}
+
+    def whole(value, low, high, default):
+        return value if type(value) is int and low <= value <= high else default
+
+    interval = whole(timing.get("interval"), 10, 3600, DEFAULT_INTERVAL)
+    slot_seconds = whole(timing.get("slot_seconds"), 1, 60, DEFAULT_SLOT_SECONDS)
+    reply = {
+        "server_time_ms": int(time.time() * 1000),
+        "interval_s": interval,
+        "slot_seconds": slot_seconds,
+    }
+    if sensor_id is not None:
+        slots = timing.get("slots") or {}
+        default = (sensor_id * slot_seconds) % interval
+        reply["slot_offset_s"] = whole(slots.get(str(sensor_id)), 0, interval - 1, default)
+    return reply
 
 
 @rain_bp.post("/api/device/<device_id>/rain")
@@ -101,7 +137,15 @@ async def upload_rain(request: Request, device_id: str):
         }
     )
 
-    return json({"success": True, "new_tips": new_tips, "sensor_saved": sorted(sensor)})
+    sensor_id = data.get("sensor_id")
+    return json(
+        {
+            "success": True,
+            "new_tips": new_tips,
+            "sensor_saved": sorted(sensor),
+            **timing_for(device, sensor_id if type(sensor_id) is int else None),
+        }
+    )
 
 
 async def build_report() -> Optional[RainReport]:
