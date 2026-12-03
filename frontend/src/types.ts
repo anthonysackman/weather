@@ -17,6 +17,8 @@ export interface Current {
     dew_point: number | null;
     rain_last_hour: number | null;
     rain_year: number | null;
+    rain_year_gauge_days?: number;
+    rain_year_days?: number;
     rain_year_difference: number | null;
   };
 }

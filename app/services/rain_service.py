@@ -161,8 +161,12 @@ class RainReport:
         year = today.replace(month=1, day=1)
         last = same_day_last_year
 
+        year_days = [self.day(d)[1] for d in date_range(year, today)]
         return {
             "units": "in",
+            # How much of the year's total is the gauge, the rest being model estimates
+            "year_gauge_days": year_days.count("gauge"),
+            "year_days": len(year_days),
             "gauge": {
                 "online": self.online,
                 "last_reading_at": self.last_reading_at.isoformat()

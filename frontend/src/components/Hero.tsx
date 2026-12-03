@@ -40,10 +40,10 @@ export function Hero({ current, outlook, day, stale, connected, now, metric, onM
   const diff = insights.rain_year_difference;
 
   return (
-    <section className="hero card" aria-label="Measured at your station">
+    <section className="hero card" aria-label={measured ? 'Measured at your station' : 'Model estimate, station offline'}>
       <div className="herodial">
         <header className="tagrow">
-          <span className="tag station"><i className={`dot ${live ? 'live' : ''}`} />MEASURED</span>
+          <span className="tag station"><i className={`dot ${live ? 'live' : ''}`} />{measured ? 'MEASURED' : 'ESTIMATE'}</span>
           <span className="muted">{stale ? (c.at ? `Station offline · last heard ${ago(c.at, now)}` : 'No readings yet') : `Your station · ${ago(c.at, now)}`}</span>
         </header>
         <button className={`dialbox ${metric === 'temperature' ? 'on' : ''}`} onClick={() => onMetric('temperature')}
@@ -91,6 +91,7 @@ export function Hero({ current, outlook, day, stale, connected, now, metric, onM
           <span className="value">{fmt(insights.rain_year, 1, ' in')}</span>
           <span className="sub">
             {known(diff) ? `${Math.abs(diff).toFixed(1)} in ${diff >= 0 ? 'wetter' : 'drier'} than last year` : 'No comparison yet'}
+            {known(insights.rain_year_days) && ` · gauge on ${insights.rain_year_gauge_days ?? 0} of ${insights.rain_year_days} days, model estimate for the rest`}
           </span>
         </div>
       </div>

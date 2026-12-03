@@ -341,6 +341,8 @@ class StationReport:
             ),
             "rain_last_hour": rounded(rain_last_hour(recent_rain, self.now), 3),
             "rain_year": year,
+            "rain_year_gauge_days": rain["year_gauge_days"],
+            "rain_year_days": rain["year_days"],
             "rain_year_difference": None
             if year is None or before is None
             else rounded(year - before),
