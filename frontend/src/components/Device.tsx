@@ -16,10 +16,10 @@ export function Device({ health, now }: { health: DeviceHealth | null; now: numb
   const age = Math.max(0, (now - lastMs) / 1000);
   const due = expected - age;
   const offlineAfter = health.offline_after_seconds ?? 900;
-  const lateAfter = health.late_after_seconds ?? 450;
+  const lateAfter = health.late_after_seconds ?? 150;
   const state = age > offlineAfter ? 'offline' : age > lateAfter ? 'late' : 'on_time';
   const hourly = health.hourly ?? [];
-  const most = Math.max(12, ...hourly.map(h => h.count));
+  const most = Math.max(60, ...hourly.map(h => h.count));
 
   return (
     <div className="devicegrid">
@@ -51,14 +51,14 @@ export function Device({ health, now }: { health: DeviceHealth | null; now: numb
           {hourly.map(h => (
             <i key={h.hour} title={`${h.hour.slice(11)}:00 UTC · ${h.count} readings`}
               style={{ height: `${Math.max(6, (h.count / most) * 100)}%` }}
-              className={h.count >= 10 ? 'ok' : h.count > 0 ? 'some' : 'none'} />
+              className={h.count >= 40 ? 'ok' : h.count > 0 ? 'some' : 'none'} />
           ))}
         </div>
         <p className="muted small">Each bar is one hour, oldest on the left. A full hour is about {Math.round(3600 / expected)}.</p>
       </section>
 
       <section className="card">
-        <header className="tagrow"><h3><i className="ti ti-plug-connected-x" aria-hidden="true" /> Gaps over 10 minutes</h3></header>
+        <header className="tagrow"><h3><i className="ti ti-plug-connected-x" aria-hidden="true" /> Gaps over 6 minutes</h3></header>
         {health.outages && health.outages.length ? (
           <ul className="outages">
             {health.outages.map(o => (
@@ -77,7 +77,7 @@ export function Device({ health, now }: { health: DeviceHealth | null; now: numb
           <thead><tr><th>Time</th><th>Since last</th><th>Rain tips</th><th>Gauge count</th><th>Temp</th><th>Humidity</th><th>Pressure</th></tr></thead>
           <tbody>
             {(health.recent ?? []).map(r => (
-              <tr key={r.at} className={r.gap_seconds && r.gap_seconds > 600 ? 'gap' : ''}>
+              <tr key={r.at} className={r.gap_seconds && r.gap_seconds > 360 ? 'gap' : ''}>
                 <td>{timeOf(r.at)}</td><td>{r.gap_seconds === null ? '—' : span(r.gap_seconds)}</td>
                 <td className={r.tips ? 'tips' : ''}>{r.tips ?? '—'}</td><td>{r.counter ?? '—'}</td><td>{fmt(r.temperature, 1, '°')}</td><td>{fmt(r.humidity, 0, '%')}</td><td>{fmt(r.pressure, 2)}</td>
               </tr>

@@ -510,10 +510,11 @@ class StationReport:
         return points
 
 
-# The station sends about every 5 minutes; a reading is saved at most every 4
-EXPECTED_SECONDS = 300
-LATE_SECONDS = 450  # 1.5 intervals: one missed report
-OUTAGE_SECONDS = 600  # A gap this long is listed as an outage
+# The station sends about every minute (every 5 when it has to upload over Wi-Fi
+# itself); a reading is saved at most every 50 seconds
+EXPECTED_SECONDS = 60
+LATE_SECONDS = 150  # 2.5 intervals: a couple of missed reports
+OUTAGE_SECONDS = 360  # Longer than the 5 minute Wi-Fi fallback, so it is listed as an outage
 
 
 def device_health(rows: List[dict], now: datetime, rain_log: Optional[List[tuple]] = None) -> dict:
