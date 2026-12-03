@@ -98,7 +98,7 @@ export function Picture({ current, outlook, stale }: Props) {
           {bias ? (
             <>
               <span className="big2">{Math.abs(bias.degrees) < 0.8 ? 'On target' : `Model runs ${Math.abs(bias.degrees).toFixed(1)}° ${bias.degrees > 0 ? 'warm' : 'cool'}`}</span>
-              <span className="sub">Compared with your station over the last {bias.hours} hours. {bias.degrees < 0 ? 'Add' : 'Subtract'} about {Math.abs(bias.degrees).toFixed(1)}° from the model's temperatures to match your readings.</span>
+              <span className="sub">Over the last {bias.hours} hours the model averaged {Math.abs(bias.degrees).toFixed(1)}°F {bias.degrees > 0 ? 'warmer' : 'cooler'} than your station.</span>
             </>
           ) : <span className="sub">Needs at least 6 hours of readings from the last day to compare with the model.</span>}
         </div>
