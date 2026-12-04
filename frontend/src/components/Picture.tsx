@@ -29,7 +29,10 @@ export function Picture({ current, outlook, stale }: Props) {
   const highs = hours.reduce((a, b) => (b.temperature > a.temperature ? b : a), hours[0]);
   const trend = stale ? null : current.insights.temperature_rate;
 
-  const gust = Math.max(0, ...f.callouts.map(c => Number(/gusts? to (\d+)/i.exec(c.text)?.[1] ?? 0)));
+  // The windy callout names the day it expects the gusts, which may be days away
+  const windy = f.callouts.map(c => /^Windy (.+?), gusts? to (\d+)/i.exec(c.text)).find(Boolean);
+  const gust = windy ? Number(windy[2]) : 0;
+  const gustDay = windy ? windy[1] : '';
   const alerts = (outlook.alerts ?? []);
   const tides = outlook.tides?.events.filter(e => e.type === 'high' && Date.parse(e.time) > Date.now()) ?? [];
   const topTide = tides.length ? tides.reduce((a, b) => (b.height > a.height ? b : a)) : null;
@@ -40,7 +43,7 @@ export function Picture({ current, outlook, stale }: Props) {
   const headline = [
     rainLine,
     known(now) && lows.temperature < now - 2 ? `cooling to ${Math.round(lows.temperature)}°` : highs.temperature > (now ?? 0) + 2 ? `warming to ${Math.round(highs.temperature)}°` : null,
-    gust >= 25 ? `gusts to ${gust} mph` : null,
+    gust >= 25 ? `gusts to ${gust} mph ${gustDay}` : null,
     insights.pressure_trend && insights.pressure_trend.includes('falling') ? 'pressure falling' : null,
   ].filter(Boolean).join(' · ');
 
@@ -77,7 +80,7 @@ export function Picture({ current, outlook, stale }: Props) {
 
         <div className="chip2">
           <span className="label"><Icon name="wind" /> Wind <Tag s="MODEL" /></span>
-          <span className="big2">{gust ? `Gusts to ${gust} mph` : `${fmt(f.conditions.wind_speed, 0, ' mph')} from ${f.conditions.wind_from ?? '—'}`}</span>
+          <span className="big2">{gust ? `Gusts to ${gust} mph ${gustDay}` : `${fmt(f.conditions.wind_speed, 0, ' mph')} from ${f.conditions.wind_from ?? '—'}`}</span>
           <span className="sub">Now {fmt(f.conditions.wind_speed, 0, ' mph')} from {f.conditions.wind_from ?? '—'}, gusting {fmt(f.conditions.wind_gusts, 0, ' mph')}</span>
         </div>
 
