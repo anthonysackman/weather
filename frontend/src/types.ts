@@ -56,7 +56,13 @@ export interface Outlook {
   } | null;
   radar?: string | null;
   ground?: Ground | null;
-  aurora?: { now: number | null; max_24h: number | null; max_at: string | null } | null;
+  aurora?: Aurora | null;
+}
+
+export interface Aurora {
+  now: number | null; max_24h: number | null; max_at: string | null;
+  chance?: number | null; chance_north?: number | null;
+  nights?: { date: string; max_kp: number; cloud_cover: number | null }[];
 }
 
 export interface Ground {

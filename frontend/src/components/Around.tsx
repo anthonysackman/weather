@@ -106,7 +106,7 @@ export function SnowLine({ o }: { o: Outlook }) {
   const snowing = (g.snowfall_24h ?? 0) > 0;
   const onGround = (g.snow_depth ?? 0) > 0;
   return (
-    <section className="card around">
+    <section className="card around wide2">
       <header className="tagrow"><h3><Icon name="snowflake" /> Freezing level</h3><Source>MODEL</Source></header>
       <div className="value">{feet(g.freezing_level)} <small>now</small></div>
       <div className="muted">
@@ -130,24 +130,47 @@ export function Soil({ o }: { o: Outlook }) {
   );
 }
 
-// Kp: how disturbed Earth's magnetic field is. This far south it takes a storm.
+// Kp: how disturbed Earth's magnetic field is. At this latitude it takes a real storm.
 const kpLabel = (kp: number) => (kp >= 7 ? 'Strong storm' : kp >= 5 ? 'Storm' : kp >= 4 ? 'Active' : 'Quiet');
+
+// Whether a night is worth going out: needs the storm and a sky you can see through
+function nightVerdict(kp: number, cloud: number | null) {
+  if (kp < 5) return 'Unlikely';
+  if (cloud !== null && cloud >= 70) return 'Too cloudy';
+  if (kp >= 7) return 'Good chance';
+  return cloud !== null && cloud >= 40 ? 'Possible, partly cloudy' : 'Possible';
+}
 
 export function Aurora({ o }: { o: Outlook }) {
   const a = o.aurora;
   if (!a || !known(a.now)) return null;
-  const peak = a.max_24h ?? a.now;
-  const verdict = peak >= 7 ? 'A strong show is possible on a clear night'
-    : peak >= 5 ? 'Worth a look north on a clear, dark night'
-    : 'Unlikely here unless Kp reaches about 5';
+  const nights = a.nights ?? [];
+  const day = (iso: string) => new Date(iso + 'T12:00').toLocaleDateString([], { weekday: 'short' });
   return (
-    <section className="card around">
+    <section className="card around wide2">
       <header className="tagrow"><h3><Icon name="sparkles" /> Aurora</h3><Source>NOAA</Source></header>
-      <div className="value">Kp {fmt(a.now, 1)} <small>{kpLabel(a.now)}</small></div>
-      <div className="muted">
-        {verdict}
-        {known(a.max_24h) && a.max_at && peak > a.now ? ` · up to Kp ${fmt(a.max_24h, 1)} around ${timeOf(a.max_at)}` : ''}
+      <div className="value">
+        {known(a.chance) ? `${a.chance}%` : `Kp ${fmt(a.now, 1)}`} <small>{known(a.chance) ? 'chance overhead, next hour' : kpLabel(a.now)}</small>
       </div>
+      <div className="muted">
+        Kp {fmt(a.now, 1)} ({kpLabel(a.now).toLowerCase()})
+        {known(a.chance_north) ? ` · ${a.chance_north}% toward the northern horizon` : ''}
+      </div>
+      {nights.length > 0 && (
+        <table className="auroranights">
+          <thead><tr><th>Night</th><th>Peak Kp</th><th>Cloud</th><th>Outlook</th></tr></thead>
+          <tbody>
+            {nights.map(n => (
+              <tr key={n.date}>
+                <td>{day(n.date)}</td><td>{fmt(n.max_kp, 1)}</td>
+                <td>{known(n.cloud_cover) ? `${n.cloud_cover}%` : '—'}</td>
+                <td>{nightVerdict(n.max_kp, n.cloud_cover)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div className="muted">Night is 6 PM to 6 AM. Kp is NOAA's 3-day forecast, cloud is the model's. Kp 5 or higher is usually needed this far south.</div>
     </section>
   );
 }

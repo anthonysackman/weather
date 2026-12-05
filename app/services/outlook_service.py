@@ -159,7 +159,7 @@ async def fetch_ground(lat: float, lon: float, tz_name: str) -> dict:
             "precipitation_unit": "inch",
             "forecast_days": 3,
             "hourly": "freezing_level_height,snowfall,snow_depth,"
-            "soil_temperature_0cm,soil_moisture_0_to_1cm",
+            "soil_temperature_0cm,soil_moisture_0_to_1cm,cloud_cover",
         },
     )
     return {"units": data.get("hourly_units", {}), "hourly": rows(data["hourly"])}
@@ -206,6 +206,65 @@ KP_URL = "https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecas
 
 async def fetch_kp() -> list:
     return await get_json(KP_URL)
+
+
+OVATION_URL = "https://services.swpc.noaa.gov/json/ovation_aurora_latest.json"
+
+
+async def fetch_ovation(lat: float, lon: float) -> dict:
+    """NOAA's aurora model: chance of seeing aurora, on a 1 degree grid."""
+    data = await get_json(OVATION_URL)
+    east = round(lon) % 360
+    row_lat = round(lat)
+    # Keep only the cells at and just north of the station
+    near = {
+        (cell[1]): cell[2]
+        for cell in data["coordinates"]
+        if cell[0] == east and row_lat <= cell[1] <= row_lat + 3
+    }
+    return {
+        "chance": near.get(row_lat),
+        "chance_north": max(near.values()) if near else None,
+        "forecast_for": data.get("Forecast Time"),
+    }
+
+
+def shape_nights(kp: list, ground: dict, now: datetime, zone) -> list:
+    """Per night (6 PM to 6 AM local): the highest forecast Kp and how cloudy it is."""
+    local_now = now.astimezone(zone).replace(tzinfo=None)
+    kp_local = [
+        (
+            datetime.fromisoformat(r["time_tag"]).replace(tzinfo=timezone.utc).astimezone(zone).replace(tzinfo=None),
+            float(r["kp"]),
+        )
+        for r in kp
+        if r.get("kp") is not None
+    ]
+    clouds = [
+        (datetime.fromisoformat(h["time"]), h["cloud_cover"])
+        for h in ground["hourly"]
+        if h.get("cloud_cover") is not None
+    ]
+    nights = []
+    for offset in range(-1, 4):
+        start = (local_now + timedelta(days=offset)).replace(hour=18, minute=0, second=0, microsecond=0)
+        end = start + timedelta(hours=12)
+        if end <= local_now or len(nights) == 3:
+            continue
+        begin = max(start, local_now)
+        # Each Kp value covers the 3 hours that start at its time
+        values = [k for t, k in kp_local if begin - timedelta(hours=3) < t < end]
+        sky = [c for t, c in clouds if begin <= t < end]
+        if not values:
+            continue
+        nights.append(
+            {
+                "date": start.date().isoformat(),
+                "max_kp": max(values),
+                "cloud_cover": round(sum(sky) / len(sky)) if sky else None,
+            }
+        )
+    return nights
 
 
 def shape_kp(kp: list, now: datetime) -> dict:
@@ -612,7 +671,7 @@ async def build_outlook(lat: float, lon: float, zone: ZoneInfo) -> dict:
         return None
 
     # (name, seconds to reuse, seconds an old copy stays good enough, fetch)
-    forecast, alerts, air, radar, river, tides, ground, kp = await asyncio.gather(
+    forecast, alerts, air, radar, river, tides, ground, kp, ovation = await asyncio.gather(
         cached(("forecast", here), 900, 3 * 3600, lambda: fetch_forecast(lat, lon, zone.key)),
         cached(("alerts", here), 180, 900, lambda: fetch_alerts(lat, lon)),
         cached(("air", here), 1800, 6 * 3600, lambda: fetch_air(lat, lon, zone.key)),
@@ -623,6 +682,7 @@ async def build_outlook(lat: float, lon: float, zone: ZoneInfo) -> dict:
         tides_for(lat, lon),
         cached(("ground", here), 900, 3 * 3600, lambda: fetch_ground(lat, lon, zone.key)),
         cached(("kp",), 1800, 6 * 3600, fetch_kp),
+        cached(("ovation", here), 900, 3 * 3600, lambda: fetch_ovation(lat, lon)),
     )
 
     now = datetime.now(timezone.utc)
@@ -644,7 +704,12 @@ async def build_outlook(lat: float, lon: float, zone: ZoneInfo) -> dict:
         "alerts": None if alerts is None else safely("alert", lambda: shape_alerts(alerts, now)),
         "air": air,
         "ground": safely("ground", lambda: shape_ground(ground, now.astimezone(zone).replace(tzinfo=None))) if ground else None,
-        "aurora": safely("aurora", lambda: shape_kp(kp, now)) if kp else None,
+        "aurora": safely("aurora", lambda: {
+            **shape_kp(kp, now),
+            "chance": ovation.get("chance") if ovation else None,
+            "chance_north": ovation.get("chance_north") if ovation else None,
+            "nights": shape_nights(kp, ground, now, zone) if ground else [],
+        }) if kp else None,
         "sun": safely("sun", lambda: sun(now, lat, lon, zone)),
         "moon": safely("moon", lambda: moon(now, lat, lon)),
         "radar": RADAR_URL.format(radar) if radar else None,

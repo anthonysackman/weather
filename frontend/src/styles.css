@@ -225,3 +225,7 @@ a.pill { text-decoration: none; cursor: pointer; }
 .uvbars i { flex: 1; border-radius: 3px; background: #ffcc4d; opacity: .85; }
 @media (min-width: 1000px) { .fullrow { grid-column: 1 / -1; } }
 .recentlog td.tips { color: var(--station); font-weight: 650; }
+
+.auroranights { width: 100%; border-collapse: collapse; margin: 10px 0 6px; font-size: 13px; }
+.auroranights th { text-align: left; font-weight: 500; color: var(--muted, #8aa); padding: 2px 6px 4px 0; }
+.auroranights td { padding: 4px 6px 4px 0; border-top: 1px solid rgba(255,255,255,.08); }
