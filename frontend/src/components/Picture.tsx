@@ -43,7 +43,8 @@ export function Picture({ current, outlook, stale }: Props) {
   const headline = [
     rainLine,
     known(now) && lows.temperature < now - 2 ? `cooling to ${Math.round(lows.temperature)}°` : highs.temperature > (now ?? 0) + 2 ? `warming to ${Math.round(highs.temperature)}°` : null,
-    gust >= 25 ? `gusts to ${gust} mph ${gustDay}` : null,
+    // Only tomorrow's gusts belong in the headline; later ones stay on the wind card
+    gust >= 25 && gustDay.toLowerCase() === 'tomorrow' ? `gusts to ${gust} mph tomorrow` : null,
     insights.pressure_trend && insights.pressure_trend.includes('falling') ? 'pressure falling' : null,
   ].filter(Boolean).join(' · ');
 
