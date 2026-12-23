@@ -538,18 +538,22 @@ def device_health(rows: List[dict], now: datetime, rain_log: Optional[List[tuple
         }
 
     last = times[-1]
-    age = (now - last).total_seconds()
+    sensor_age = (now - last).total_seconds()
+    # How often the station reports counts every upload, rain-only ones too
+    readings = dict(zip(times, rows))
+    times = sorted(set(times) | {parse_utc(at) for at, _, _ in (rain_log or [])})
+    age = (now - times[-1]).total_seconds()
     state = (
         "offline"
-        if age > ONLINE_WINDOW.total_seconds()
+        if sensor_age > ONLINE_WINDOW.total_seconds()
         else "late"
-        if age > LATE_SECONDS
+        if sensor_age > LATE_SECONDS
         else "on_time"
     )
     # The gauge has checked in well after the last sensor reading
     if state == "offline" and alive and (heard - last).total_seconds() > OUTAGE_SECONDS:
         state = "sensor_fault"
-    next_expected = last + timedelta(seconds=EXPECTED_SECONDS)
+    next_expected = times[-1] + timedelta(seconds=EXPECTED_SECONDS)
 
     def window(hours: int) -> dict:
         start = now - timedelta(hours=hours)
@@ -573,7 +577,7 @@ def device_health(rows: List[dict], now: datetime, rain_log: Optional[List[tuple
     ]
     if age > OUTAGE_SECONDS:
         outages.append({
-            "start": last.isoformat(), "end": None, "seconds": int(age), "ongoing": True,
+            "start": times[-1].isoformat(), "end": None, "seconds": int(age), "ongoing": True,
         })
     outages.reverse()
 
@@ -599,16 +603,16 @@ def device_health(rows: List[dict], now: datetime, rain_log: Optional[List[tuple
     day_tips = sum(new for at, new, _ in log if at >= day_start)
 
     recent = []
-    for i in range(len(rows) - 1, max(len(rows) - 13, -1), -1):
-        row = rows[i]
+    for i in range(len(times) - 1, max(len(times) - 13, -1), -1):
+        row = readings.get(times[i], {})
         recent.append({
             "tips": tips_between(times[i - 1] if i else None, times[i]) if rain_log is not None else None,
             "counter": counter_at(times[i]),
             "at": times[i].isoformat(),
             "gap_seconds": int((times[i] - times[i - 1]).total_seconds()) if i else None,
-            "temperature": rounded(fahrenheit(row["temperature_c"]), 1),
-            "humidity": rounded(row["humidity"], 0),
-            "pressure": rounded(inches_of_mercury(row["pressure_hpa"]), 2),
+            "temperature": rounded(fahrenheit(row.get("temperature_c")), 1),
+            "humidity": rounded(row.get("humidity"), 0),
+            "pressure": rounded(inches_of_mercury(row.get("pressure_hpa")), 2),
         })
 
     return {
@@ -618,7 +622,7 @@ def device_health(rows: List[dict], now: datetime, rain_log: Optional[List[tuple
         "late_after_seconds": LATE_SECONDS,
         "offline_after_seconds": int(ONLINE_WINDOW.total_seconds()),
         "last_at": last.isoformat(),
-        "age_seconds": int(age),
+        "age_seconds": int(sensor_age),
         "next_expected_at": next_expected.isoformat(),
         "overdue_seconds": max(0, int((now - next_expected).total_seconds())),
         "first_at": times[0].isoformat(),

@@ -33,7 +33,7 @@ export function Device({ health, now }: { health: DeviceHealth | null; now: numb
           <span className={`pill ${state === 'on_time' ? 'live' : 'stale'}`}><i className="dot" />{LABEL[state]}</span>
         </header>
         <dl className="facts">
-          <div><dt>Last reading</dt><dd>{timeOf(health.last_at)} <small>{span(age)} ago</small></dd></div>
+          <div><dt>{fault ? 'Last temperature reading' : 'Last reading'}</dt><dd>{timeOf(health.last_at)} <small>{span(age)} ago</small></dd></div>
           {fault ? (
             <div><dt>Station last heard</dt><dd>{timeOf(health.heard_at)} <small>rain gauge still reporting</small></dd></div>
           ) : (
@@ -56,9 +56,9 @@ export function Device({ health, now }: { health: DeviceHealth | null; now: numb
           <div><dt>Last 24 hours</dt><dd>{fmt(health.day?.percent, 0, '%')} <small>{health.day?.received} of {health.day?.expected}</small></dd></div>
           <div><dt>Last 7 days</dt><dd>{fmt(health.week?.percent, 0, '%')} <small>{health.week?.received} of {health.week?.expected}</small></dd></div>
         </dl>
-        <div className="beat" role="img" aria-label="Readings received in each of the last 24 hours">
+        <div className="beat" role="img" aria-label="Reports received in each of the last 24 hours">
           {hourly.map(h => (
-            <i key={h.hour} title={`${h.hour.slice(11)}:00 UTC · ${h.count} readings`}
+            <i key={h.hour} title={`${h.hour.slice(11)}:00 UTC · ${h.count} reports`}
               style={{ height: `${Math.max(6, (h.count / most) * 100)}%` }}
               className={h.count >= 40 ? 'ok' : h.count > 0 ? 'some' : 'none'} />
           ))}
@@ -81,7 +81,7 @@ export function Device({ health, now }: { health: DeviceHealth | null; now: numb
       </section>
 
       <section className="card recentlog">
-        <header className="tagrow"><h3><i className="ti ti-list-details" aria-hidden="true" /> Recent readings</h3></header>
+        <header className="tagrow"><h3><i className="ti ti-list-details" aria-hidden="true" /> Recent reports</h3></header>
         <table>
           <thead><tr><th>Time</th><th>Since last</th><th>Rain tips</th><th>Gauge count</th><th>Temp</th><th>Humidity</th><th>Pressure</th></tr></thead>
           <tbody>
