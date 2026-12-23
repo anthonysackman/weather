@@ -32,7 +32,7 @@ export function Hero({ current, outlook, day, stale, sensorFault, connected, now
       key: 'pressure', label: 'Pressure', value: fmt(c.pressure, 2),
       sub: insights.pressure_trend
         ? `${cap(insights.pressure_trend)} · ${insights.pressure_change_3h! > 0 ? '+' : ''}${fmt(insights.pressure_change_3h, 2)} in 3 h`
-        : 'inHg · trend after 3 h',
+        : 'inHg',
       warn: insights.pressure_trend === 'falling fast',
     },
     { key: 'rain', label: 'Rain today', value: fmt(today.rain, 2, ' in'), sub: `Past hour: ${fmt(insights.rain_last_hour, 2, ' in')}` },
@@ -44,7 +44,7 @@ export function Hero({ current, outlook, day, stale, sensorFault, connected, now
       <div className="herodial">
         <header className="tagrow">
           <span className="tag station"><i className={`dot ${live ? 'live' : ''}`} />{measured ? 'MEASURED' : 'ESTIMATE'}</span>
-          <span className="muted">{stale ? (sensorFault ? 'Sensor fault · rain still reporting' : c.at ? `Station offline · last heard ${ago(c.at, now)}` : 'No readings yet') : `Your station · ${ago(c.at, now)}`}</span>
+          <span className="muted">{stale ? (sensorFault ? 'Sensor fault' : c.at ? `Offline · ${ago(c.at, now)}` : 'No data') : `Your station · ${ago(c.at, now)}`}</span>
         </header>
         <button className={`dialbox ${metric === 'temperature' ? 'on' : ''}`} onClick={() => onMetric('temperature')}
           aria-label="Focus the temperature chart">
@@ -59,7 +59,7 @@ export function Hero({ current, outlook, day, stale, sensorFault, connected, now
                 {Math.abs(perHour) < 0.3 ? 'steady' : `${perHour > 0 ? '+' : ''}${perHour.toFixed(1)}°/h`}
               </div>
             )}
-            {!measured && <span className="tag forecast small">FORECAST · {sensorFault ? 'sensor fault' : 'station offline'}</span>}
+            {!measured && <span className="tag forecast small">FORECAST</span>}
           </div>
         </button>
         <dl className="legend">
@@ -95,13 +95,6 @@ export function Hero({ current, outlook, day, stale, sensorFault, connected, now
           </span>
         </div>
       </div>
-      {stale && (
-        <p className="stale-note">
-          {sensorFault
-            ? `Your station is on, but its temperature sensor stopped responding${c.at ? ` ${ago(c.at, now)}` : ''}. Check the sensor and its wires.`
-            : 'Nothing has arrived from your station recently. Check its power and Wi-Fi.'}
-        </p>
-      )}
     </section>
   );
 }

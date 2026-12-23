@@ -69,7 +69,7 @@ export function UV({ o }: { o: Outlook }) {
       <div className="value">{fmt(peak, 1)} <small>{band.name} today</small></div>
       <div className="aqi uv"><i style={{ left: `${Math.min(100, (peak / 11) * 100)}%` }} /></div>
       <div className="muted">
-        {peak < 0.5 ? 'Next to no UV today.' : `${band.tip}${c.uv_peak_time ? ` · peaks ${timeOf(c.uv_peak_time)}` : ''}`}
+        {peak >= 0.5 && c.uv_peak_time ? `Peak ${timeOf(c.uv_peak_time)}` : ''}
         {known(c.uv_now) && c.is_day ? ` · now ${fmt(c.uv_now, 1)}` : ''}
       </div>
       {hours.length > 1 && (
@@ -90,7 +90,7 @@ export function CloudBase({ c, stale }: { c: Current; stale: boolean }) {
   if (stale || !known(t) || !known(dew)) return null;
   const gap = Math.max(0, t - dew);
   const base = gap * 228;
-  const fog = gap <= 1.5 ? 'Fog or mist is likely' : gap <= 4 ? 'Fog possible on a calm night' : 'Fog unlikely';
+  const fog = gap <= 1.5 ? 'Fog likely' : gap <= 4 ? 'Fog possible' : 'Fog unlikely';
   return (
     <section className="card around">
       <header className="tagrow"><h3><Icon name="cloud" /> Cloud base</h3><Source>CALCULATED</Source></header>
@@ -125,7 +125,7 @@ export function Soil({ o }: { o: Outlook }) {
     <section className="card around">
       <header className="tagrow"><h3><Icon name="plant" /> Soil</h3><Source>MODEL</Source></header>
       <div className="value">{fmt(g.soil_temperature, 0, '°')} <small>surface</small></div>
-      <div className="muted">Moisture {fmt(g.soil_moisture, 0, '%')} · top inch of ground, modelled</div>
+      <div className="muted">Moisture {fmt(g.soil_moisture, 0, '%')}</div>
     </section>
   );
 }
@@ -170,7 +170,6 @@ export function Aurora({ o }: { o: Outlook }) {
           </tbody>
         </table>
       )}
-      <div className="muted">Night is 6 PM to 6 AM. Kp is NOAA's 3-day forecast, cloud is the model's. Kp 5 or higher is usually needed this far south.</div>
     </section>
   );
 }
@@ -248,10 +247,7 @@ export function Tides({ o }: { o: Outlook }) {
             <strong>{e.height.toFixed(1)} ft</strong><span className="muted">{dayTime(new Date(e.at).toISOString())}</span></div>
         ))}
       </div>
-      <p className="muted note">
-        {flood && peak ? `${flood.event}: high tide of ${peak.height.toFixed(1)} ft predicted ${dayTime(new Date(peak.at).toISOString()).toLowerCase()}. ` : ''}
-        Predictions only: wind and storms can push water higher.
-      </p>
+      {flood && peak && <p className="muted note">{flood.event} · {peak.height.toFixed(1)} ft {dayTime(new Date(peak.at).toISOString())}</p>}
     </section>
   );
 }
@@ -266,7 +262,7 @@ export function SunCard({ o }: { o: Outlook }) {
   const pt = (p: number) => [200 - 180 * Math.cos(Math.PI * p), 110 - 95 * Math.sin(Math.PI * p)];
   const [x, y] = pt(up ? (part as number) : 0);
   const span = (sec: number) => { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
-  let next = 'The sun has set';
+  let next = 'Set';
   if (rise && now < rise) next = `Sunrise in ${span((rise - now) / 1000)}`;
   else if (set && now < set) next = `Sunset in ${span((set - now) / 1000)}`;
   else if (s.tomorrow_sunrise) next = `Sunrise tomorrow ${timeOf(s.tomorrow_sunrise)}`;

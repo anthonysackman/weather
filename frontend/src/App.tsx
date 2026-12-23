@@ -84,11 +84,7 @@ export function App() {
         <div id="device" className="stack"><Device health={s.health} now={s.now} /></div>
 
         <p className="footnote">
-          <strong>MEASURED</strong> is your station. <strong>MODEL</strong> and <strong>FORECAST</strong> are from{' '}
-          <a href="https://open-meteo.com/">Open-Meteo</a>. Alerts and radar come from the{' '}
-          <a href="https://www.weather.gov/">National Weather Service</a>; river levels and tide predictions from{' '}
-          <a href="https://www.noaa.gov/">NOAA</a>. Sun and moon are calculated here. Hobby page: in an emergency,
-          follow official sources directly.
+          <a href="https://open-meteo.com/">Open-Meteo</a> · <a href="https://www.weather.gov/">NWS</a> · <a href="https://www.noaa.gov/">NOAA</a>
         </p>
       </main>
 

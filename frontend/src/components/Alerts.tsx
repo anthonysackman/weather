@@ -4,7 +4,7 @@ const when = (iso?: string) =>
   iso ? new Date(iso).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
 
 export function Alerts({ alerts }: { alerts: Alert[] | null | undefined }) {
-  if (alerts === null) return <p className="muted pad">Official alerts could not be checked right now.</p>;
+  if (alerts === null) return <p className="muted pad">Alerts unavailable</p>;
   if (!alerts?.length) return null;
   return (
     <div className="alerts" aria-live="polite">

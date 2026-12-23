@@ -121,8 +121,7 @@ function MetricChart({ history, metric, tall, onFocus, compare }:
         {compare && data.last.some(known) && <div><span className="tag lastyear small">LAST YEAR</span><strong>{v(data.last)}</strong></div>}
       </div>
       <div className="plot" ref={host} />
-      {totals && !empty && <p className="muted small">Totals add up only the times that have data.</p>}
-      {empty && <p className="muted pad">No station readings in this range yet.</p>}
+      {empty && <p className="muted pad">No data</p>}
     </section>
   );
 }

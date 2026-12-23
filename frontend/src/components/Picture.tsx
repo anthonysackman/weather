@@ -8,16 +8,6 @@ const SRC: Record<Src, string> = { MEASURED: 'station', MODEL: 'forecast', OFFIC
 const Tag = ({ s }: { s: Src }) => <span className={`tag ${SRC[s]} small`}>{s}</span>;
 const Icon = ({ name }: { name: string }) => <i className={`ti ti-${name}`} aria-hidden="true" />;
 
-// What the pressure reading usually means, as a rule of thumb
-function pressureHint(trend: string | null): string {
-  if (!trend) return 'Needs 3 hours of readings';
-  if (trend === 'falling fast') return 'A fast fall often means a front is arriving';
-  if (trend === 'falling') return 'Falling: weather tends to turn unsettled';
-  if (trend === 'rising fast') return 'A fast rise usually brings clearing and wind';
-  if (trend === 'rising') return 'Rising: conditions are improving';
-  return 'Steady: no big change coming from pressure';
-}
-
 export function Picture({ current, outlook, stale }: Props) {
   const f = outlook.forecast;
   if (!f) return null;
@@ -50,8 +40,7 @@ export function Picture({ current, outlook, stale }: Props) {
 
   return (
     <section className="picture card" aria-label="The picture">
-      <header className="tagrow"><h3><Icon name="eye" /> The picture</h3>
-        <span className="muted">Your trends, the model's, and what's coming</span></header>
+      <header className="tagrow"><h3><Icon name="eye" /> The picture</h3></header>
       <p className="headline">{cap(headline)}</p>
 
       <div className="chips2">
@@ -61,22 +50,21 @@ export function Picture({ current, outlook, stale }: Props) {
             {hours.map((h, i) => <rect key={h.time} x={i * 8 + 1} y={34 - (h.chance ?? 0) * 0.32} width="6" height={Math.max(1.5, (h.chance ?? 0) * 0.32)} rx="2" fill="#6ea8ff" opacity={(h.chance ?? 0) ? 0.9 : 0.3} />)}
           </svg>
           <span className="sub">{rainLine}</span>
-          {known(f.daily[0]?.precipitation) && <span className="sub">Model's total for all of today: {fmt(f.daily[0].precipitation, 2, ' in')}</span>}
-          <span className="sub">Your gauge so far today: <strong>{fmt(today.rain, 2, ' in')}</strong> <Tag s="MEASURED" /></span>
+          {known(f.daily[0]?.precipitation) && <span className="sub">All day: {fmt(f.daily[0].precipitation, 2, ' in')}</span>}
+          <span className="sub">Gauge today: <strong>{fmt(today.rain, 2, ' in')}</strong> <Tag s="MEASURED" /></span>
         </div>
 
         <div className="chip2">
           <span className="label"><Icon name="temperature" /> Temperature <Tag s="MODEL" /></span>
           <span className="big2">{fmt(now, 0, '°')} <i className="ti ti-arrow-narrow-right" /> {fmt(lows.temperature, 0, '°')}–{fmt(highs.temperature, 0, '°')}</span>
-          <span className="sub">Model low {fmt(lows.temperature, 0, '°')} at {hourLabel(lows.time)}, high {fmt(highs.temperature, 0, '°')} at {hourLabel(highs.time)}</span>
-          <span className="sub">Your station: {known(trend) ? (Math.abs(trend) < 0.3 ? 'steady' : `${trend > 0 ? 'rising' : 'falling'} ${Math.abs(trend).toFixed(1)}°/h`) : 'trend needs more readings'} <Tag s="MEASURED" /></span>
+          <span className="sub">Low {hourLabel(lows.time)} · High {hourLabel(highs.time)}</span>
+          <span className="sub">Station: {known(trend) ? (Math.abs(trend) < 0.3 ? 'steady' : `${trend > 0 ? 'rising' : 'falling'} ${Math.abs(trend).toFixed(1)}°/h`) : '—'} <Tag s="MEASURED" /></span>
         </div>
 
         <div className="chip2">
           <span className="label"><Icon name="gauge" /> Pressure <Tag s="MEASURED" /></span>
-          <span className="big2">{cap(insights.pressure_trend ?? 'collecting…')}</span>
-          <span className="sub">{pressureHint(insights.pressure_trend)}</span>
-          <span className="sub">{known(insights.pressure_change_3h) ? `${insights.pressure_change_3h > 0 ? '+' : ''}${fmt(insights.pressure_change_3h, 2)} inHg in 3 hours` : ''}</span>
+          <span className="big2">{cap(insights.pressure_trend ?? '—')}</span>
+          <span className="sub">{known(insights.pressure_change_3h) ? `${insights.pressure_change_3h > 0 ? '+' : ''}${fmt(insights.pressure_change_3h, 2)} inHg / 3 h` : ''}</span>
         </div>
 
         <div className="chip2">
@@ -93,7 +81,7 @@ export function Picture({ current, outlook, stale }: Props) {
             ))}
             {topTide && <li>High tide <strong>{topTide.height.toFixed(1)} ft</strong> {dayTime(topTide.time)}</li>}
             {peak && <li>River crest <strong>{peak.stage.toFixed(1)} ft</strong> {dayTime(new Date(peak.time).toISOString())}</li>}
-            {!alerts.length && !topTide && !peak && <li className="muted">Nothing official on the way</li>}
+            {!alerts.length && !topTide && !peak && <li className="muted">None</li>}
           </ul>
         </div>
 
@@ -102,9 +90,8 @@ export function Picture({ current, outlook, stale }: Props) {
           {bias ? (
             <>
               <span className="big2">{Math.abs(bias.degrees) < 0.8 ? 'On target' : `Model runs ${Math.abs(bias.degrees).toFixed(1)}° ${bias.degrees > 0 ? 'warm' : 'cool'}`}</span>
-              <span className="sub">Over the last {bias.hours} hours the model averaged {Math.abs(bias.degrees).toFixed(1)}°F {bias.degrees > 0 ? 'warmer' : 'cooler'} than your station.</span>
             </>
-          ) : <span className="sub">Needs at least 6 hours of readings from the last day to compare with the model.</span>}
+          ) : <span className="big2">—</span>}
         </div>
       </div>
     </section>

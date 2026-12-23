@@ -24,7 +24,6 @@ export function Forecast({ outlook, measuredTemp }: { outlook: Outlook; measured
     <section className="forecast card" id="forecast" aria-label="Forecast">
       <header className="tagrow">
         <span className="tag forecast"><i className="dot" />FORECAST · Open-Meteo</span>
-        <span className="muted">Modelled, not measured here</span>
       </header>
 
       <div className="fnow">
