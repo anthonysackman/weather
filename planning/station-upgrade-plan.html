@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weather station upgrade plan</title>
+<meta name="claude:search" content="A one-page build plan for a solar ESP32 weather station. It shows the physical layout, wiring by pin, parts to order, build order and cold-weather battery handling.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* layout: single column field sheet: status, drawing, wiring, parts, steps */
+:root{--bg:#eef2f4;--card:#ffffff;--ink:#132029;--dim:#566873;--line:#cfd9de;--temp:#0f7c8c;--box:#8a6a12;--bad:#b3362c;--ok:#23724a;
+--head:'Barlow Semi Condensed','Arial Narrow',sans-serif;--body:'IBM Plex Sans',system-ui,sans-serif;--mono:'IBM Plex Mono',ui-monospace,monospace;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e161b;--card:#16222a;--ink:#e6eef2;--dim:#93a7b2;--line:#2a3b45;--temp:#4fc3d3;--box:#e0b552;--bad:#ff8175;--ok:#6fd39c;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e161b;--card:#16222a;--ink:#e6eef2;--dim:#93a7b2;--line:#2a3b45;--temp:#4fc3d3;--box:#e0b552;--bad:#ff8175;--ok:#6fd39c;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 var(--body)}
+main{max-width:760px;margin:0 auto;padding:28px 16px 48px;display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
+h1,h2{font-family:var(--head);margin:0;line-height:1.1;text-wrap:balance}
+h1{font-size:34px}
+h2{font-size:21px;margin-bottom:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.now{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-top:14px}
+.now div{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:8px;padding:9px 12px}
+.now b{display:block;color:var(--c)}
+.now span{color:var(--dim);font-size:13px}
+.scroll{overflow-x:auto}
+svg{display:block;width:100%;min-width:560px;height:auto;font-family:var(--body)}
+svg text{fill:var(--ink);font-size:13px}
+svg .d{fill:var(--dim);font-size:11.5px;font-family:var(--mono)}
+svg .h{font-family:var(--head);font-size:16px;font-weight:700}
+svg rect.z{fill:none;stroke:var(--line);stroke-width:1.5}
+svg rect.p{fill:var(--bg);stroke:var(--line);stroke-width:1.5}
+svg rect.new{stroke:var(--temp);stroke-width:2}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th{text-align:left;color:var(--dim);font-weight:500;font-size:12px;padding:0 8px 6px 0}
+td{border-top:1px solid var(--line);padding:8px 8px 8px 0;vertical-align:top}
+td.m{font-family:var(--mono);font-size:13px;white-space:nowrap}
+td.r,th.r{text-align:right;padding-right:0}
+a{color:var(--temp)}
+.tag{font-size:12px;color:var(--dim)}
+ol{list-style:none;margin:0;padding:0;counter-reset:s}
+ol li{counter-increment:s;display:grid;grid-template-columns:28px 1fr;gap:6px;padding:9px 0;border-top:1px solid var(--line)}
+ol li:first-child{border-top:0}
+ol li::before{content:counter(s);font:700 18px var(--head);color:var(--temp)}
+.cold{border-left:4px solid var(--bad)}
+.cold p{margin:6px 0 0}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Weather station upgrade</h1>
+  <div class="now">
+    <div style="--c:var(--ok)"><b>Rain and radio</b><span>Working</span></div>
+    <div style="--c:var(--bad)"><b>Temp, humidity, pressure</b><span>Silent since Dec 20, 8:05 PM</span></div>
+    <div style="--c:var(--box)"><b>Battery</b><span>Level unknown. Check for swelling.</span></div>
+  </div>
+</header>
+
+<section>
+  <h2>Layout</h2>
+  <div class="card scroll">
+  <svg viewBox="0 0 700 370" role="img" aria-label="Layout: the main box under the shelter holds the ESP32, battery, charger, pressure sensor and battery gauge. A cable of about 6 feet runs up to the temperature probe, light sensor and rain gauge on the post.">
+    <rect class="z" x="10" y="34" width="330" height="326" rx="10"/>
+    <text class="h" x="24" y="24">Under the shelter: main box</text>
+    <rect class="p" x="30" y="56" width="140" height="56" rx="6"/><text x="42" y="80">ESP32</text><text class="d" x="42" y="98">on wood blocks</text>
+    <rect class="p" x="180" y="56" width="140" height="56" rx="6"/><text x="192" y="80">DFR0559</text><text class="d" x="192" y="98">charger</text>
+    <rect class="p new" x="30" y="128" width="140" height="56" rx="6"/><text x="42" y="152">Battery gauge</text><text class="d" x="42" y="170">MAX17048 · new</text>
+    <rect class="p" x="180" y="128" width="140" height="56" rx="6"/><text x="192" y="152">LiPo 3000 mAh</text><text class="d" x="192" y="170">3.7 V</text>
+    <rect class="p new" x="30" y="200" width="140" height="56" rx="6"/><text x="42" y="224">BME280</text><text class="d" x="42" y="242">pressure · moved in</text>
+    <rect class="p" x="180" y="200" width="140" height="56" rx="6"/><text x="192" y="224">Desiccant</text><text class="d" x="192" y="242">keep fresh</text>
+    <path d="M320 320 C350 350 380 350 400 300" fill="none" stroke="var(--temp)" stroke-width="3"/>
+    <text class="d" x="236" y="306">drip loop</text>
+    <path d="M400 300 L400 90 L470 90" fill="none" stroke="var(--temp)" stroke-width="3"/>
+    <text class="d" x="408" y="336">about 6 ft of cable</text>
+    <text class="h" x="470" y="24">On the post</text>
+    <rect class="p new" x="470" y="62" width="210" height="62" rx="6"/><text x="482" y="88">SHT-30 probe</text><text class="d" x="482" y="108">tip down, in shield · new</text>
+    <rect class="p new" x="470" y="150" width="210" height="62" rx="6" stroke-dasharray="6 4"/><text x="482" y="176">Light sensor</text><text class="d" x="482" y="196">clear box, faces up · extra</text>
+    <rect class="p" x="470" y="238" width="210" height="62" rx="6"/><text x="482" y="264">Rain gauge</text><text class="d" x="482" y="284">stays as is</text>
+    <path d="M400 181 L470 181" stroke="var(--temp)" stroke-width="2" stroke-dasharray="6 4"/>
+    <path d="M400 269 L470 269" stroke="var(--box)" stroke-width="3"/>
+  </svg>
+  </div>
+</section>
+
+<section>
+  <h2>Wiring</h2>
+  <div class="card scroll">
+  <table>
+    <tr><th>Part</th><th>SDA</th><th>SCL</th><th>Address</th><th>Notes</th></tr>
+    <tr><td>SHT-30 probe</td><td class="m">GPIO 19</td><td class="m">GPIO 18</td><td class="m">0x44</td><td>Own line. 4.7k pull-ups to 3V3 if the probe has none.</td></tr>
+    <tr><td>BME280</td><td class="m">GPIO 21</td><td class="m">GPIO 22</td><td class="m">0x76</td><td>Short wires in the box.</td></tr>
+    <tr><td>MAX17048</td><td class="m">GPIO 21</td><td class="m">GPIO 22</td><td class="m">0x36</td><td>Battery plugs through it. <b>Check + and − before connecting.</b></td></tr>
+    <tr><td>VEML7700 light</td><td class="m">GPIO 21</td><td class="m">GPIO 22</td><td class="m">0x10</td><td>Extra. Second long run.</td></tr>
+    <tr><td>Rain gauge</td><td class="m" colspan="3">GPIO 27 + GND</td><td>No change.</td></tr>
+  </table>
+  </div>
+  <div class="card" style="margin-top:10px">Extending the probe: your 20 AWG. Twist SDA with one ground and SCL with another. Solder, then glue-lined heat shrink on every joint. No tape.</div>
+</section>
+
+<section>
+  <h2>Order</h2>
+  <div class="card scroll">
+  <table>
+    <tr><th>Part</th><th></th><th class="r">Price</th></tr>
+    <tr><td><a href="https://www.adafruit.com/product/4099">SHT-30 weatherproof probe, 1 m</a></td><td class="tag">Needed</td><td class="r m">$24.95</td></tr>
+    <tr><td><a href="https://www.adafruit.com/product/5580">MAX17048 battery gauge</a></td><td class="tag">Needed</td><td class="r m">$5.95</td></tr>
+    <tr><td>Two 4.7k resistors, glue-lined heat shrink</td><td class="tag">Needed</td><td class="r m">—</td></tr>
+    <tr><td><a href="https://www.adafruit.com/product/4162">VEML7700 light sensor</a> and a small clear box</td><td class="tag">Extra</td><td class="r m">$4.95 + box</td></tr>
+    <tr><td>BME280 spare</td><td class="tag">Only if the old one stays dead</td><td class="r m">—</td></tr>
+  </table>
+  </div>
+</section>
+
+<section>
+  <h2>Build order</h2>
+  <div class="card">
+  <ol>
+    <li><div>Check the battery. Replace it if puffy.</div></li>
+    <li><div>Dry the BME280 and test it on the bench.</div></li>
+    <li><div>Order parts.</div></li>
+    <li><div>Firmware: read the SHT-30 and run its heater in saturated air, slow the long I2C line, pressure from the BME280, send battery level.</div></li>
+    <li><div>Update receiver, server and station page to show battery level. Light too, if added.</div></li>
+    <li><div>Bench test everything with the full length of wire.</div></li>
+    <li><div>Seal joints and mount outside.</div></li>
+  </ol>
+  </div>
+</section>
+
+<section>
+  <h2>Cold charging</h2>
+  <div class="card cold">
+    <b>Do not charge the LiPo below 32 °F.</b>
+    <p><b>Now:</b> unplug the panel during freezes and charge indoors.</p>
+    <p><b>Later, to decide:</b> <a href="https://www.adafruit.com/product/4755">BQ24074 charger</a> ($14.95) with a 10k thermistor on the battery, plus a 3.3 V regulator for the ESP32. Confirm its cold cutoff in the datasheet first.</p>
+  </div>
+  <p class="tag">Prices as listed on December 23, 2026.</p>
+</section>
+</main>
+</body>
+</html>
