@@ -45,7 +45,7 @@ A LiPo must not be charged below 32 F, and the DFR0559 lists no cold cutoff. For
 ## Working on it
 
 - **Server and page:** this repo. Pushing to `main` does not deploy. In the server console: `cd /srv/weather && sudo bash scripts/deploy.sh`. The script clears old Docker files first, because the disk filled up once.
-- **Firmware:** not in git. It lives on the user's PC as PlatformIO projects: `Weather Sensor` (outdoor, ESP-NOW with Wi-Fi fallback), `Weather Receiver` (indoor), `Weather ESP` (old Wi-Fi only version, kept as a way back). Ask before uploading to a board.
+- **Firmware:** private repo `anthonysackman/weather-firmware`: `Weather Sensor` (outdoor, ESP-NOW with Wi-Fi fallback), `Weather Receiver` (indoor), `Weather ESP` (old Wi-Fi only version, kept as a way back). Copy `include/secrets.example.h` to `secrets.h` to build. On the user's PC it is in the PlatformIO `Projects` folder. Ask before uploading to a board.
 - **Board log:** plug the outdoor unit into the PC and open serial at 115200. It resets and prints the log. After a reset it takes about 5 reports to find the receiver's channel again.
 - **No Node.js on the user's PC**, so the page only builds during deploy.
 
