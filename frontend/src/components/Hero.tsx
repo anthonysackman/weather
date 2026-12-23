@@ -5,14 +5,14 @@ import { ago, cap, fmt, known } from '../format';
 
 interface Props {
   current: Current; outlook: Outlook | null; day: History | null;
-  stale: boolean; connected: boolean; now: number;
+  stale: boolean; sensorFault: boolean; connected: boolean; now: number;
   metric: Metric | null; onMetric: (m: Metric) => void;
 }
 
 const trendIcon = (t: string | null) =>
   !t ? '' : t.startsWith('rising') ? 'trending-up' : t.startsWith('falling') ? 'trending-down' : 'arrow-narrow-right';
 
-export function Hero({ current, outlook, day, stale, connected, now, metric, onMetric }: Props) {
+export function Hero({ current, outlook, day, stale, sensorFault, connected, now, metric, onMetric }: Props) {
   const { current: c, today, insights } = current;
   const f = outlook?.forecast;
   const measured = !stale && known(c.temperature);
@@ -40,11 +40,11 @@ export function Hero({ current, outlook, day, stale, connected, now, metric, onM
   const diff = insights.rain_year_difference;
 
   return (
-    <section className="hero card" aria-label={measured ? 'Measured at your station' : 'Model estimate, station offline'}>
+    <section className="hero card" aria-label={measured ? 'Measured at your station' : sensorFault ? 'Model estimate, sensor fault' : 'Model estimate, station offline'}>
       <div className="herodial">
         <header className="tagrow">
           <span className="tag station"><i className={`dot ${live ? 'live' : ''}`} />{measured ? 'MEASURED' : 'ESTIMATE'}</span>
-          <span className="muted">{stale ? (c.at ? `Station offline · last heard ${ago(c.at, now)}` : 'No readings yet') : `Your station · ${ago(c.at, now)}`}</span>
+          <span className="muted">{stale ? (sensorFault ? 'Sensor fault · rain still reporting' : c.at ? `Station offline · last heard ${ago(c.at, now)}` : 'No readings yet') : `Your station · ${ago(c.at, now)}`}</span>
         </header>
         <button className={`dialbox ${metric === 'temperature' ? 'on' : ''}`} onClick={() => onMetric('temperature')}
           aria-label="Focus the temperature chart">
@@ -59,7 +59,7 @@ export function Hero({ current, outlook, day, stale, connected, now, metric, onM
                 {Math.abs(perHour) < 0.3 ? 'steady' : `${perHour > 0 ? '+' : ''}${perHour.toFixed(1)}°/h`}
               </div>
             )}
-            {!measured && <span className="tag forecast small">FORECAST · station offline</span>}
+            {!measured && <span className="tag forecast small">FORECAST · {sensorFault ? 'sensor fault' : 'station offline'}</span>}
           </div>
         </button>
         <dl className="legend">
@@ -95,7 +95,13 @@ export function Hero({ current, outlook, day, stale, connected, now, metric, onM
           </span>
         </div>
       </div>
-      {stale && <p className="stale-note">Nothing has arrived from your station recently. Check its power and Wi-Fi.</p>}
+      {stale && (
+        <p className="stale-note">
+          {sensorFault
+            ? `Your station is on, but its temperature sensor stopped responding${c.at ? ` ${ago(c.at, now)}` : ''}. Check the sensor and its wires.`
+            : 'Nothing has arrived from your station recently. Check its power and Wi-Fi.'}
+        </p>
+      )}
     </section>
   );
 }

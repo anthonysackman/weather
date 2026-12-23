@@ -86,7 +86,8 @@ export type Range = (typeof RANGES)[number];
 
 export interface DeviceHealth {
   success: boolean; configured: boolean;
-  state: 'on_time' | 'late' | 'offline' | 'never';
+  state: 'on_time' | 'late' | 'offline' | 'sensor_fault' | 'never';
+  heard_at?: string | null; // last upload of any kind, rain included
   expected_seconds: number; late_after_seconds?: number; offline_after_seconds?: number;
   last_at?: string; age_seconds?: number; next_expected_at?: string; overdue_seconds?: number; first_at?: string;
   day?: { received: number; expected: number; percent: number };

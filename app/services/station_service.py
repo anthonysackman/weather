@@ -523,10 +523,19 @@ def device_health(rows: List[dict], now: datetime, rain_log: Optional[List[tuple
     `rows` are sensor readings from the last 7 days, oldest first.
     `rain_log` is the gauge's (received_at, new_tips, total_tips) uploads
     over the same days, so each reading can show the tips it carried.
+
+    The state is "sensor_fault" when rain uploads keep arriving but
+    temperature, humidity and pressure have stopped.
     """
     times = [parse_utc(r["received_at"]) for r in rows]
+    heard = parse_utc(rain_log[-1][0]) if rain_log else None
+    alive = heard is not None and now - heard <= ONLINE_WINDOW
     if not times:
-        return {"state": "never", "expected_seconds": EXPECTED_SECONDS}
+        return {
+            "state": "sensor_fault" if alive else "never",
+            "expected_seconds": EXPECTED_SECONDS,
+            "heard_at": heard.isoformat() if heard else None,
+        }
 
     last = times[-1]
     age = (now - last).total_seconds()
@@ -537,6 +546,9 @@ def device_health(rows: List[dict], now: datetime, rain_log: Optional[List[tuple
         if age > LATE_SECONDS
         else "on_time"
     )
+    # The gauge has checked in well after the last sensor reading
+    if state == "offline" and alive and (heard - last).total_seconds() > OUTAGE_SECONDS:
+        state = "sensor_fault"
     next_expected = last + timedelta(seconds=EXPECTED_SECONDS)
 
     def window(hours: int) -> dict:
@@ -601,6 +613,7 @@ def device_health(rows: List[dict], now: datetime, rain_log: Optional[List[tuple
 
     return {
         "state": state,
+        "heard_at": heard.isoformat() if heard else None,
         "expected_seconds": EXPECTED_SECONDS,
         "late_after_seconds": LATE_SECONDS,
         "offline_after_seconds": int(ONLINE_WINDOW.total_seconds()),

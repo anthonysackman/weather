@@ -1,12 +1,16 @@
 import type { DeviceHealth } from '../types';
 import { dayClock, fmt, span, timeOf } from '../format';
 
-const LABEL = { on_time: 'On time', late: 'Late', offline: 'Offline', never: 'No readings yet' } as const;
+const LABEL = { on_time: 'On time', late: 'Late', offline: 'Offline', sensor_fault: 'Sensor fault', never: 'No readings yet' } as const;
 
 // When the station last reported, when it should next, and what it missed
 export function Device({ health, now }: { health: DeviceHealth | null; now: number }) {
   if (!health) return <section className="card"><p className="muted">Loading station status…</p></section>;
+  const fault = health.state === 'sensor_fault';
   if (health.state === 'never' || !health.last_at) {
+    if (fault) {
+      return <section className="card"><p className="muted">The station is reporting rain, but its temperature sensor isn't responding.</p></section>;
+    }
     return <section className="card"><p className="muted">The station hasn't sent a reading yet.</p></section>;
   }
 
@@ -17,7 +21,7 @@ export function Device({ health, now }: { health: DeviceHealth | null; now: numb
   const due = expected - age;
   const offlineAfter = health.offline_after_seconds ?? 900;
   const lateAfter = health.late_after_seconds ?? 150;
-  const state = age > offlineAfter ? 'offline' : age > lateAfter ? 'late' : 'on_time';
+  const state = fault ? 'sensor_fault' : age > offlineAfter ? 'offline' : age > lateAfter ? 'late' : 'on_time';
   const hourly = health.hourly ?? [];
   const most = Math.max(60, ...hourly.map(h => h.count));
 
@@ -30,14 +34,19 @@ export function Device({ health, now }: { health: DeviceHealth | null; now: numb
         </header>
         <dl className="facts">
           <div><dt>Last reading</dt><dd>{timeOf(health.last_at)} <small>{span(age)} ago</small></dd></div>
-          <div>
-            <dt>{due >= 0 ? 'Next report due' : 'Report was due'}</dt>
-            <dd>{timeOf(health.next_expected_at)} <small>{due >= 0 ? `in ${span(due)}` : `${span(-due)} overdue`}</small></dd>
-          </div>
+          {fault ? (
+            <div><dt>Station last heard</dt><dd>{timeOf(health.heard_at)} <small>rain gauge still reporting</small></dd></div>
+          ) : (
+            <div>
+              <dt>{due >= 0 ? 'Next report due' : 'Report was due'}</dt>
+              <dd>{timeOf(health.next_expected_at)} <small>{due >= 0 ? `in ${span(due)}` : `${span(-due)} overdue`}</small></dd>
+            </div>
+          )}
           <div><dt>Reports every</dt><dd>{span(expected)} <small>typically every {span(health.average_seconds)}</small></dd></div>
           <div><dt>Rain tips, last 24 h</dt><dd>{health.tips_24h ?? '—'} <small>sent by the gauge</small></dd></div>
           <div><dt>Longest gap, last 24 h</dt><dd>{span(health.longest_gap_seconds)}</dd></div>
         </dl>
+        {fault && <p className="stale-note">The station is on and sending rain, but temperature, humidity and pressure have stopped. Check the sensor and its wires.</p>}
         <p className="muted small">Shows Late after {span(lateAfter)} without a reading, Offline after {span(offlineAfter)}.</p>
       </section>
 

@@ -49,7 +49,7 @@ export function App() {
         <a className={`pill ${live ? 'live' : s.stale ? 'stale' : ''}`} href="#device" title="Station status"
           onClick={e => { e.preventDefault(); document.getElementById('device')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>
           <i className="dot" />
-          {s.stale ? `Offline · ${ago(s.current.current.at, s.now)}` : s.connected ? 'Live' : 'Reconnecting…'}
+          {s.stale ? (s.health?.state === 'sensor_fault' ? 'Sensor fault' : `Offline · ${ago(s.current.current.at, s.now)}`) : s.connected ? 'Live' : 'Reconnecting…'}
         </a>
         <a className="link" href="/rain">Rain details <i className="ti ti-arrow-right" /></a>
       </header>
@@ -58,7 +58,7 @@ export function App() {
         {s.outlook && <Alerts alerts={s.outlook.alerts} />}
 
         <div id="now" className="nowgrid">
-          <Hero current={s.current} outlook={s.outlook} day={s.day} stale={s.stale}
+          <Hero current={s.current} outlook={s.outlook} day={s.day} stale={s.stale} sensorFault={s.health?.state === 'sensor_fault'}
             connected={s.connected} now={s.now} metric={focus} onMetric={m => setFocus(focus === m ? null : m)} />
         </div>
         <Charts history={s.history} range={s.range} onRange={s.setRange} focus={focus} onFocus={setFocus} />
